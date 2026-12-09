@@ -1,0 +1,586 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { demoAnalysis, type Analysis } from "./audio/analyze";
+import { Player } from "./audio/player";
+import { Timeline, type Fade, type TimelineHandle } from "./components/Timeline";
+import { byName, demoPhotos, loadPhoto, releasePhoto, type Photo } from "./media/photos";
+import { exportMontage } from "./montage/export";
+import { buildPlan, paceLabel, resolveRange, roomFor, type Length, type Pace } from "./montage/plan";
+import { drawFrame, type Look } from "./montage/render";
+
+type Song = { name: string; buffer: AudioBuffer; analysis: Analysis };
+type FrameKey = "wide" | "square" | "tall";
+
+const FRAMES: Record<FrameKey, { w: number; h: number; name: string; gw: number; gh: number }> = {
+  wide: { w: 1920, h: 1080, name: "Wide, 16:9", gw: 24, gh: 13.5 },
+  square: { w: 1080, h: 1080, name: "Square, 1:1", gw: 17, gh: 17 },
+  tall: { w: 1080, h: 1920, name: "Tall, 9:16", gw: 12, gh: 21 },
+};
+const PACES: Pace[] = ["auto", 8, 4, 2, 1, 0.5];
+
+const AUDIO = /\.(mp3|wav|m4a|aac|flac|ogg|oga|opus|weba)$/i;
+const IMAGE = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
+const isAudio = (f: File) => f.type.startsWith("audio/") || AUDIO.test(f.name);
+const isImage = (f: File) => (f.type.startsWith("image/") && !/hei[cf]/i.test(f.type)) || IMAGE.test(f.name);
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// The choices worth keeping between visits. Photos and the song are not kept: they stay in memory only.
+type Saved = { pace: Pace; frame: FrameKey; fade: Fade; bloom: boolean; length: Length };
+const KEY = "downbeat:v1";
+function saved(): Partial<Saved> {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>;
+  } catch {
+    return {};
+  }
+}
+
+function findBeat(buffer: AudioBuffer): Promise<Analysis> {
+  const mono = new Float32Array(buffer.length);
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const data = buffer.getChannelData(ch);
+    for (let i = 0; i < mono.length; i++) mono[i] += data[i] / buffer.numberOfChannels;
+  }
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./audio/analyze.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (e) => {
+      resolve(e.data);
+      worker.terminate();
+    };
+    worker.onerror = (e) => {
+      reject(e);
+      worker.terminate();
+    };
+    worker.postMessage({ mono, sampleRate: buffer.sampleRate }, [mono.buffer]);
+  });
+}
+
+/** Eight beats drawn as ticks; the tall ones are where the picture changes. */
+function PaceGlyph({ pace }: { pace: Pace }) {
+  const ticks = Array.from({ length: pace === 0.5 ? 16 : 8 }, (_, i) => {
+    if (pace === "auto") return [1, 0, 0, 0, 1, 0, 1, 1][i];
+    return i % Math.max(1, pace) === 0 ? 1 : 0;
+  });
+  return (
+    <span className="pace-glyph" data-dense={pace === 0.5 || undefined}>
+      {ticks.map((on, i) => (
+        <i key={i} data-on={on ? "" : undefined} />
+      ))}
+    </span>
+  );
+}
+
+export default function App() {
+  const initial = useMemo(saved, []);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [song, setSong] = useState<Song | null>(null);
+  const [listening, setListening] = useState(false);
+  const [pace, setPace] = useState<Pace>(initial.pace ?? "auto");
+  const [frame, setFrame] = useState<FrameKey>(initial.frame ?? "wide");
+  const [fade, setFade] = useState<Fade>(initial.fade ?? { on: true, secs: 1 });
+  const [bloom, setBloom] = useState(initial.bloom ?? true);
+  // Where in the song the montage starts, and how long it runs.
+  const [start, setStart] = useState(0);
+  const [length, setLength] = useState<Length>(initial.length && initial.length.kind !== "custom" ? initial.length : { kind: "fit" });
+  const [playing, setPlaying] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [rendering, setRendering] = useState<number | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+
+  const demo = useMemo(() => ({ photos: demoPhotos(), analysis: demoAnalysis() }), []);
+  const player = useRef<Player>(null!);
+  if (!player.current) player.current = new Player();
+
+  const shots = photos.length ? photos : demo.photos;
+  const analysis = song?.analysis ?? demo.analysis;
+  const [t0, t1] = useMemo(
+    () => (song ? resolveRange(analysis, pace, shots.length, start, length) : ([0, analysis.duration] as [number, number])),
+    [song, analysis, pace, shots.length, start, length],
+  );
+  const plan = useMemo(() => buildPlan(analysis, t0, t1, pace, shots.length), [analysis, t0, t1, pace, shots.length]);
+  const look: Look = useMemo(() => ({ fade: song && fade.on ? Math.min(fade.secs, t1 - t0) : 0, bloom }), [song, fade, bloom, t0, t1]);
+  const ready = !!song && photos.length > 0;
+
+  const appRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const timelineRef = useRef<TimelineHandle>(null);
+  const timeRef = useRef<HTMLSpanElement>(null);
+  const photoPick = useRef<HTMLInputElement>(null);
+  const songPick = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const live = useRef({ plan, shots, look, t0, renderT: null as number | null });
+  live.current.plan = plan;
+  live.current.shots = shots;
+  live.current.look = look;
+  live.current.t0 = t0;
+
+  useEffect(() => {
+    localStorage.setItem(KEY, JSON.stringify({ pace, frame, fade, bloom, length } satisfies Saved));
+  }, [pace, frame, fade, bloom, length]);
+
+  // ----- Clock -----
+  useEffect(() => {
+    const p = player.current;
+    p.setBuffer(song?.buffer ?? null);
+    setPlaying(false);
+    // With no song there is nothing to press play on: the stand-in beat just runs.
+    if (!song && !matchMedia("(prefers-reduced-motion: reduce)").matches) void p.play();
+  }, [song]);
+  useEffect(() => {
+    player.current.setRange(t0, t1);
+  }, [t0, t1]);
+  useEffect(() => {
+    player.current.setFade(look.fade);
+  }, [look.fade]);
+
+  // ----- Draw loop: the stage, the timeline and the glow all follow the one clock -----
+  useEffect(() => {
+    let raf = 0;
+    let shown = "";
+    const tick = () => {
+      const L = live.current;
+      const t = L.renderT ?? player.current.tick();
+      const cv = canvasRef.current;
+      let color = "#b4a5ff";
+      if (cv && cv.width > 1) {
+        const info = drawFrame(cv.getContext("2d")!, cv.width, cv.height, t, L.plan, (i) => L.shots[i] ?? L.shots[0], L.look);
+        color = (L.shots[info.seg.photo] ?? L.shots[0]).color;
+        const el = appRef.current;
+        if (el) {
+          el.style.setProperty("--kick", info.kick.toFixed(3));
+          if (color !== shown) {
+            el.style.setProperty("--glow", color);
+            shown = color;
+          }
+        }
+      }
+      timelineRef.current?.frame(t, color);
+      if (timeRef.current) timeRef.current.textContent = clock(Math.max(0, t - L.t0));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // ----- The stage takes the shape of the video and as much room as there is -----
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => {
+      const fa = FRAMES[frame].w / FRAMES[frame].h;
+      let w = el.clientWidth;
+      let h = w / fa;
+      if (h > el.clientHeight) {
+        h = el.clientHeight;
+        w = h * fa;
+      }
+      setBox({ w: Math.floor(w), h: Math.floor(h) });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [frame]);
+  const scale = Math.min(2, window.devicePixelRatio || 1, 1600 / Math.max(1, box.w));
+
+  // ----- Files in -----
+  const say = useCallback((text: string) => {
+    setToast(text);
+    window.clearTimeout((say as { timer?: number }).timer);
+    (say as { timer?: number }).timer = window.setTimeout(() => setToast(null), 5200);
+  }, []);
+
+  const ingest = useCallback(
+    async (files: File[]) => {
+      const images = files.filter(isImage).sort(byName);
+      const songs = files.filter((f) => !isImage(f) && isAudio(f));
+      let unread = files.length - images.length - songs.length;
+
+      for (let i = 0; i < images.length; i += 6) {
+        const batch = await Promise.all(images.slice(i, i + 6).map((f) => loadPhoto(f).catch(() => null)));
+        const good = batch.filter((p): p is Photo => !!p);
+        unread += batch.length - good.length;
+        if (good.length) setPhotos((prev) => [...prev, ...good]);
+      }
+
+      const file = songs[songs.length - 1];
+      if (file) {
+        setListening(true);
+        try {
+          const buffer = await player.current.context().decodeAudioData(await file.arrayBuffer());
+          const found = await findBeat(buffer);
+          setStart(0);
+          setLength((l) => (l.kind === "custom" ? { kind: "fit" } : l));
+          setSong({ name: file.name.replace(/\.[^.]+$/, ""), buffer, analysis: found });
+        } catch {
+          say(`${file.name} could not be read as a song. MP3, WAV, M4A and FLAC work.`);
+        }
+        setListening(false);
+      }
+      if (unread > 0) say(`${plural(unread, "file")} could not be read. Photos need to be JPG, PNG or WebP.`);
+    },
+    [say],
+  );
+
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setOver(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setOver(false);
+    };
+    const move = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setOver(false);
+      void ingest(Array.from(e.dataTransfer!.files));
+    };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("dragover", move);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("dragover", move);
+      window.removeEventListener("drop", drop);
+    };
+  }, [ingest]);
+
+  // ----- Actions -----
+  const toggle = useCallback(async () => {
+    const p = player.current;
+    if (!song || rendering !== null) return;
+    if (p.playing) {
+      p.pause();
+      setPlaying(false);
+    } else {
+      await p.play();
+      setPlaying(true);
+    }
+  }, [song, rendering]);
+
+  const swap = (a: number, b: number) => {
+    setPhotos((prev) => {
+      const next = prev.slice();
+      [next[a], next[b]] = [next[b], next[a]];
+      return next;
+    });
+    setSelected((s) => (s === a ? b : s === b ? a : s));
+  };
+  const remove = useCallback((i: number) => {
+    setPhotos((prev) => {
+      if (prev[i]) releasePhoto(prev[i]);
+      return prev.filter((_, k) => k !== i);
+    });
+    setSelected(null);
+  }, []);
+  const shuffle = useCallback(() => {
+    setSelected(null);
+    setPhotos((prev) => {
+      const next = prev.slice();
+      for (let i = next.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [next[i], next[j]] = [next[j], next[i]];
+      }
+      return next;
+    });
+  }, []);
+
+  // The window was dragged: sliding it keeps the length rule, pulling an end makes the length yours.
+  const moveRange = (a: number, b: number, how: "move" | "a" | "b") => {
+    setStart(a);
+    if (how !== "move" || length.kind === "custom" || length.kind === "all") setLength({ kind: "custom", end: b });
+  };
+
+  // Photos are being left out. Give them room: first by running longer, then, if the song is too short, by cutting faster.
+  const fitAll = () => {
+    if (!song) return;
+    const n = photos.length;
+    const an = song.analysis;
+    const here = buildPlan(an, t0, an.duration, pace, n).segs.length >= n;
+    if (!here) setStart(0);
+    const faster = pace === "auto" ? (["auto", 1, 0.5] as Pace[]) : PACES.slice(PACES.indexOf(pace));
+    const fits = here ? pace : faster.find((p) => roomFor(an, p) >= n);
+    if (fits === undefined) {
+      setPace(0.5);
+      setLength({ kind: "all" });
+      say(`This song has room for ${roomFor(an, 0.5)} photos at the fastest pace. The rest are left out.`);
+      return;
+    }
+    if (fits !== pace) say(`${paceLabel(fits)} now, so all ${n} photos fit in the song.`);
+    setPace(fits);
+    setLength({ kind: "fit" });
+  };
+
+  const render = useCallback(async () => {
+    if (!song || !photos.length) return null;
+    const { w, h } = FRAMES[frame];
+    player.current.pause();
+    setPlaying(false);
+    const abort = new AbortController();
+    abortRef.current = abort;
+    setRendering(0);
+    try {
+      return await exportMontage({
+        plan,
+        look,
+        photos,
+        audio: song.buffer,
+        width: w,
+        height: h,
+        signal: abort.signal,
+        onProgress: (done, t) => {
+          live.current.renderT = t;
+          setRendering(done);
+        },
+      });
+    } finally {
+      live.current.renderT = null;
+      abortRef.current = null;
+      setRendering(null);
+    }
+  }, [song, photos, frame, plan, look]);
+
+  const exportVideo = async () => {
+    if (rendering !== null) {
+      abortRef.current?.abort();
+      return;
+    }
+    if (!song) return;
+    try {
+      const blob = await render();
+      if (!blob) return;
+      const name = `${song.name} montage.mp4`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 120_000);
+      say(`Saved ${name} (${(blob.size / 1048576).toFixed(1)} MB)`);
+    } catch (err) {
+      say((err as Error).name === "AbortError" ? "Export cancelled" : `Export failed: ${(err as Error).message}`);
+    }
+  };
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === "Space") {
+        if (e.target instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        void toggle();
+      } else if (e.key === "s" || e.key === "S") {
+        if (photos.length > 1) shuffle();
+      } else if ((e.key === "x" || e.key === "X" || e.key === "Delete" || e.key === "Backspace") && selected !== null) {
+        remove(selected);
+      } else if (e.key === "Escape") setSelected(null);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [toggle, shuffle, remove, photos.length, selected]);
+
+  // A door for tests: load files and render without the file picker or a download.
+  useEffect(() => {
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__downbeat = { ingest, render, song, plan, look, photos, player: player.current };
+  }, [ingest, render, song, plan, look, photos]);
+
+  // ----- What the stage says while something is still missing -----
+  let title = "";
+  let line = "";
+  if (listening) {
+    title = "Finding the beat";
+    line = "Listening through the whole song. This takes a few seconds.";
+  } else if (!song && !photos.length) {
+    title = "Drop photos and a song";
+    line = "Or add each one below. Downbeat finds the beat and cuts your photos to it. Nothing leaves this computer.";
+  } else if (!song) {
+    title = "Now add a song";
+    line = `${plural(photos.length, "photo")} in. They cut to the beat as soon as there is music.`;
+  } else if (!photos.length) {
+    title = "Now add your photos";
+    line = `Found the beat at ${Math.round(song.analysis.bpm)} BPM. Add the photos to cut to it.`;
+  }
+
+  const hints = (
+    <span className="keys">
+      {photos.length > 0 && <span className="keys-long">Drag a photo onto another to swap, or up and out to remove</span>}
+      {song && (
+        <span>
+          <kbd>Space</kbd> {playing ? "Pause" : "Play"}
+        </span>
+      )}
+      {photos.length > 1 && (
+        <span>
+          <kbd>S</kbd> Shuffle
+        </span>
+      )}
+      {selected !== null && (
+        <span>
+          <kbd>X</kbd> Remove photo
+        </span>
+      )}
+    </span>
+  );
+
+  return (
+    <div className="app" ref={appRef} data-over={over || undefined} data-empty={(!song && !photos.length) || undefined}>
+      <header className="top">
+        <div className="mark">
+          <span className="mark-dot" />
+          Downbeat
+        </div>
+        <div className="top-right">
+          <div className="frames" role="radiogroup" aria-label="Video shape">
+            {(Object.keys(FRAMES) as FrameKey[]).map((k) => (
+              <button
+                key={k}
+                role="radio"
+                aria-checked={frame === k}
+                aria-label={FRAMES[k].name}
+                title={FRAMES[k].name}
+                className="frame-opt press"
+                onClick={() => setFrame(k)}
+              >
+                <i style={{ width: FRAMES[k].gw, height: FRAMES[k].gh }} />
+              </button>
+            ))}
+          </div>
+          <button
+            className="bloom press"
+            role="switch"
+            aria-checked={bloom}
+            aria-label="Bloom"
+            title="The bright parts of each photo glow in their own colours, harder on the beat"
+            onClick={() => setBloom((b) => !b)}
+          >
+            <span className="bloom-lamp" />
+            Bloom
+          </button>
+          <button
+            className="export press"
+            data-busy={rendering !== null || undefined}
+            disabled={!ready}
+            title={!ready ? "Add photos and a song first" : rendering !== null ? "Click to cancel" : undefined}
+            onClick={exportVideo}
+            style={{ "--done": rendering ?? 0 } as React.CSSProperties}
+          >
+            <span className="export-fill" />
+            <span className="export-text">{rendering !== null ? `Rendering ${Math.round(rendering * 100)}%` : "Export video"}</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="stage-wrap" ref={wrapRef}>
+        <div className="stage" style={{ width: box.w, height: box.h }}>
+          <div className="glow" />
+          <canvas ref={canvasRef} width={Math.max(1, Math.round(box.w * scale))} height={Math.max(1, Math.round(box.h * scale))} />
+          {title && (
+            <div className="card" data-busy={listening || undefined}>
+              <h1>{title}</h1>
+              <p>{line}</p>
+            </div>
+          )}
+        </div>
+      </main>
+
+      <section className="transport" data-off={!song || undefined}>
+        <button className="play press" onClick={toggle} aria-label={playing ? "Pause" : "Play"} disabled={!song}>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            {playing ? <path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" /> : <path d="M8 4.6v14.8a.6.6 0 0 0 .92.5l11.3-7.4a.6.6 0 0 0 0-1L8.92 4.1A.6.6 0 0 0 8 4.6z" />}
+          </svg>
+        </button>
+        <div className="time">
+          <span ref={timeRef}>0:00</span>
+          <em>{clock(t1 - t0)}</em>
+        </div>
+        <div className="pace-wrap">
+          <span className="pace-label">{paceLabel(pace)}</span>
+          <div className="pace" role="radiogroup" aria-label="How often the photo changes">
+            {PACES.map((p) => (
+              <button key={p} role="radio" aria-checked={pace === p} aria-label={paceLabel(p)} title={paceLabel(p)} className="pace-opt press" onClick={() => setPace(p)}>
+                <PaceGlyph pace={p} />
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <Timeline
+        ref={timelineRef}
+        analysis={analysis}
+        plan={plan}
+        photos={shots}
+        photoCount={photos.length}
+        song={song ? { name: song.name, bpm: song.analysis.bpm } : null}
+        listening={listening}
+        selected={selected}
+        fade={fade}
+        length={length}
+        onSeek={(t) => player.current.seek(t)}
+        onRange={moveRange}
+        onLength={(l) => {
+          if (l.kind === "all") setStart(0);
+          setLength(l);
+        }}
+        onFitAll={fitAll}
+        onFade={setFade}
+        onSwap={swap}
+        onRemove={remove}
+        onSelect={setSelected}
+        onAddPhotos={() => photoPick.current?.click()}
+        onAddSong={() => songPick.current?.click()}
+        hints={hints}
+      />
+
+      <input
+        ref={photoPick}
+        type="file"
+        multiple
+        hidden
+        accept="image/*"
+        onChange={(e) => {
+          void ingest(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={songPick}
+        type="file"
+        hidden
+        accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg"
+        onChange={(e) => {
+          void ingest(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
+
+      {over && (
+        <div className="dropveil">
+          <div className="dropveil-ring" />
+          <span>Let go</span>
+        </div>
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
