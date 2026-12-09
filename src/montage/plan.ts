@@ -5,8 +5,9 @@ export type Pace = "beat" | "free";
 
 /** Seconds each photo is held when the pace is free. */
 export const FREE_HOLD = 1;
-/** Two cuts are never closer than this: five photos a second. */
-const MIN_GAP = 0.2;
+/** Two cuts are never closer than this: about six photos a second. Just under a fifth of a
+ *  second, so quick notes at 150 beats a minute (0.2 s apart) are not lost to rounding. */
+const MIN_GAP = 0.17;
 /** Inside a fast run (a roll, a pulsing bass) they may come closer: about eight a second. */
 const RUN_GAP = 0.12;
 
