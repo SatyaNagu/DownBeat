@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Downbeat">
+  <defs>
+    <linearGradient id="k-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#241d35"/><stop offset="1" stop-color="#120f18"/></linearGradient>
+    <radialGradient id="k-glow" cx="50%" cy="52%" r="55%"><stop offset="0" stop-color="#ffa24a" stop-opacity="0.24"/><stop offset="1" stop-color="#ffa24a" stop-opacity="0"/></radialGradient>
+    <filter id="k-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+    <clipPath id="k-tile"><rect width="256" height="256" rx="58"/></clipPath>
+    <linearGradient id="k-d" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffc27a"/><stop offset="1" stop-color="#ff7f3a"/></linearGradient>
+  </defs>
+  <g clip-path="url(#k-tile)">
+    <rect width="256" height="256" fill="url(#k-bg)"/>
+    <rect width="256" height="256" fill="url(#k-glow)"/>
+    <rect x="36" y="186" width="184" height="6" rx="3" fill="#b4a5ff" opacity="0.4"/>
+    <rect x="50" y="194" width="4" height="12" rx="2" fill="#b4a5ff" opacity="0.35"/><rect x="88" y="194" width="4" height="12" rx="2" fill="#b4a5ff" opacity="0.35"/><rect x="164" y="194" width="4" height="12" rx="2" fill="#b4a5ff" opacity="0.35"/><rect x="202" y="194" width="4" height="12" rx="2" fill="#b4a5ff" opacity="0.35"/>
+    <polygon points="84,41 101,58 84,75 67,58" fill="none" stroke="#b4a5ff" stroke-width="5" stroke-linejoin="round" opacity="0.28"/>
+    <polygon points="104,60 130,86 104,112 78,86" fill="none" stroke="#b4a5ff" stroke-width="6" stroke-linejoin="round" opacity="0.5"/>
+    <rect x="124.5" y="160" width="7" height="52" rx="3.5" fill="#ff4f7b"/>
+    <circle cx="128" cy="189" r="9" fill="#ff4f7b"/>
+    <polygon points="128,84 172,128 128,172 84,128" fill="#ffa24a" opacity="0.55" filter="url(#k-soft)"/>
+    <polygon points="128,84 172,128 128,172 84,128" fill="url(#k-d)" stroke="url(#k-d)" stroke-width="10" stroke-linejoin="round"/>
+    <polygon points="128,86 86,128 128,128" fill="#fff" opacity="0.22"/>
+    <polygon points="128,170 170,128 128,128" fill="#000" opacity="0.14"/>
+  </g>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#3a3150" stroke-width="3"/>
+</svg>

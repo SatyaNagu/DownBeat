@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Downbeat">
+  <defs>
+    <linearGradient id="r-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#241d35"/><stop offset="1" stop-color="#120f18"/></linearGradient>
+    <radialGradient id="r-glow" cx="50%" cy="70%" r="55%"><stop offset="0" stop-color="#b4a5ff" stop-opacity="0.2"/><stop offset="1" stop-color="#b4a5ff" stop-opacity="0"/></radialGradient>
+    <filter id="r-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+    <clipPath id="r-tile"><rect width="256" height="256" rx="58"/></clipPath>
+    <linearGradient id="r-lane" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2238" stop-opacity="0.3"/><stop offset="1" stop-color="#4b3d6c"/></linearGradient>
+    <linearGradient id="r-note" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd08a"/><stop offset="1" stop-color="#ffa24a"/></linearGradient>
+  </defs>
+  <g clip-path="url(#r-tile)">
+    <rect width="256" height="256" fill="url(#r-bg)"/>
+    <rect width="256" height="256" fill="url(#r-glow)"/>
+    <polygon points="102,40 154,40 222,226 34,226" fill="url(#r-lane)"/>
+    <g stroke="#b4a5ff" stroke-width="3" opacity="0.5" stroke-linecap="round">
+      <line x1="102" y1="40" x2="34" y2="226"/><line x1="154" y1="40" x2="222" y2="226"/>
+      <line x1="119.33" y1="40" x2="96.67" y2="226"/><line x1="136.67" y1="40" x2="159.33" y2="226"/>
+    </g>
+    <polygon points="140.8,62 160.59,62 166.19,78 143,78" fill="#b4a5ff" opacity="0.45"/>
+    <polygon points="82.1,100 109.98,100 106.68,124 73.7,124" fill="#b4a5ff" opacity="0.8"/>
+    <line x1="49.35" y1="184" x2="206.65" y2="184" stroke="#ff4f7b" stroke-width="9" stroke-linecap="round"/>
+    <polygon points="105.45,160 150.55,160 156.21,208 99.79,208" fill="#ffa24a" opacity="0.7" filter="url(#r-soft)"/>
+    <polygon points="105.45,160 150.55,160 156.21,208 99.79,208" fill="url(#r-note)" stroke="url(#r-note)" stroke-width="6" stroke-linejoin="round"/>
+  </g>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#3a3150" stroke-width="3"/>
+</svg>
