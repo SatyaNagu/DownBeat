@@ -5,8 +5,10 @@ export type Pace = "beat" | "free";
 
 /** Seconds each photo is held when the pace is free. */
 export const FREE_HOLD = 1;
-/** Two cuts are never closer than this, however fast the hits come: about eight photos a second. */
-const MIN_GAP = 0.12;
+/** Two cuts are never closer than this: five photos a second. */
+const MIN_GAP = 0.2;
+/** Inside a fast run (a roll, a pulsing bass) they may come closer: about eight a second. */
+const RUN_GAP = 0.12;
 
 export type Segment = {
   /** Position in the montage: 0 for the first photo shown, 1 for the next... */
@@ -42,10 +44,23 @@ function beatCuts(an: Analysis): Cut[] {
   const known = beatCutsOf.get(an);
   if (known) return known;
 
-  // Hardest hits first, so a hit is never dropped in favour of a weaker one beside it.
+  // Hardest hits first, so a hit is never dropped in favour of a weaker one beside it. A hit on
+  // the beat outranks a slightly harder one just before it: the pickup leads in, the beat lands.
+  const onBeat = (t: number) => {
+    let lo = 0;
+    let hi = an.beats.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (an.beats[mid] < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.min(Math.abs(an.beats[lo] - t), Math.abs((an.beats[lo - 1] ?? -9) - t)) <= 0.05;
+  };
+  const weight = new Map(an.hits.map((h) => [h, h.s * (onBeat(h.t) ? 1.5 : 1)]));
   const kept: Hit[] = [];
-  for (const h of [...an.hits].sort((x, y) => y.s - x.s || x.t - y.t)) {
-    if (!kept.some((k) => Math.abs(k.t - h.t) < MIN_GAP)) kept.push(h);
+  for (const h of [...an.hits].sort((x, y) => weight.get(y)! - weight.get(x)! || x.t - y.t)) {
+    // A lone quick double is a stumble; only a run of fast strokes is allowed to go that fast.
+    if (!kept.some((k) => Math.abs(k.t - h.t) < (k.fast && h.fast ? RUN_GAP : MIN_GAP))) kept.push(h);
   }
   kept.sort((x, y) => x.t - y.t);
 

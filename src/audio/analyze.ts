@@ -26,7 +26,13 @@ export type Analysis = {
   rmsRate: number;
 };
 
-export type Hit = { t: number; s: number };
+export type Hit = {
+  t: number;
+  /** How hard it lands, 0 to 1. */
+  s: number;
+  /** True for a stroke in a fast run (more than about five a second): a roll, a pulsing bass. */
+  fast?: boolean;
+};
 
 const N = 1024;
 const HOP = 256;
@@ -128,6 +134,10 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
   const toneLo = Math.max(1, Math.round((90 / fs) * N));
   const toneN = Math.min(N / 2, Math.round((2000 / fs) * N)) - toneLo;
   const tone = new Float32Array(frames * toneN);
+  // How much sound there is in four broad ranges (bass, low mids, mids, highs), per frame.
+  // A hit is sound arriving: these say how much, in terms close to what is heard.
+  const wideEdge = [1, ...[150, 600, 3000].map((hz) => Math.min(N / 2, Math.max(2, Math.round((hz / fs) * N)))), N / 2];
+  const wide = new Float32Array(frames * 4);
 
   for (let f = 0; f < frames; f++) {
     const o = f * HOP;
@@ -140,6 +150,11 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
     rms[f] = Math.sqrt(sq / N);
     fft(re, im, cos, sin, rev);
     for (let k = 0; k < toneN; k++) tone[f * toneN + k] = Math.hypot(re[toneLo + k], im[toneLo + k]);
+    for (let w = 0; w < 4; w++) {
+      let e = 0;
+      for (let k = wideEdge[w]; k < wideEdge[w + 1]; k++) e += re[k] * re[k] + im[k] * im[k];
+      wide[f * 4 + w] = Math.sqrt(e);
+    }
     let total = 0;
     let lo = 0;
     for (let b = 0; b < BANDS; b++) {
@@ -335,15 +350,19 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
   const weight = bass.map((v, o) => v / bassMean + (1.5 * change[o]) / changeMean);
   const down = weight.indexOf(Math.max(...weight));
 
-  // The hits. A peak in the onset curve is a hit if it is hard enough: half as hard as the
-  // song's solid hits anywhere, or a quarter as hard when it lands on the beat, where a
-  // softer drum still counts. Quiet clicks in a quiet passage are marked down. A fast run
-  // (a roll, a pulsing bass) counts stroke by stroke: that is the beat speeding up.
+  // The hits: where sound arrives, and enough of it to be felt as a beat.
+  //
+  // Every sharp change in the sound is a candidate. Each is measured by how much sound
+  // arrives with it, so a drum outweighs a hi-hat and a singer's vibrato counts for nothing,
+  // and judged against the solid hits around it, so a soft verse keeps its own beat.
+  // Then the music's pulse decides: a candidate counts when it lands on the beat, or is one
+  // of a run of evenly spaced strokes of similar weight (a double-time passage, a roll, an
+  // off-beat kick that answers the snare), or is simply too big to ignore.
   const hits: Hit[] = [];
   {
+    type Peak = { f: number; t: number; v: number; rel: number };
     const reach = Math.max(2, Math.round(0.05 / hopT));
-    const loud = percentile(rms, 0.95) || 1;
-    const found: { f: number; v: number }[] = [];
+    const found: Peak[] = [];
     for (let f = 1; f < frames - 1; f++) {
       const v = flux[f];
       if (v <= 0) continue;
@@ -352,21 +371,87 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
         if (flux[k] > v || (flux[k] === v && k < f)) top = false;
       }
       if (!top) continue;
-      let level = 0;
-      for (let k = f; k <= Math.min(frames - 1, f + 6); k++) level = Math.max(level, rms[k]);
-      found.push({ f, v: (flux[f - 1] + v + flux[f + 1]) * Math.min(1, level / (0.25 * loud)) });
+      let arrived = 0;
+      for (let w = 0; w < 4; w++) {
+        let before = 0;
+        let n = 0;
+        for (let k = Math.max(0, f - 5); k <= f - 3; k++) {
+          before += wide[k * 4 + w];
+          n++;
+        }
+        before = n ? before / n : 0;
+        let after = 0;
+        for (let k = f + 1; k <= Math.min(frames - 1, f + 4); k++) after = Math.max(after, wide[k * 4 + w]);
+        arrived += Math.max(0, after - before);
+      }
+      found.push({ f, t: frameTime(f), v: arrived, rel: 0 });
     }
-    // What a solid hit measures in this song: one of its strongest, but not a one-off.
-    const ranked = found.map((h) => h.v).sort((a, b) => b - a);
-    const solid = ranked[Math.min(ranked.length - 1, Math.floor(beats.length / 4))] || 1;
-    let bi = 0;
+
+    // What a solid hit measures: one of the strongest, but not a one-off. Song-wide, then near each candidate.
+    const solidOf = (values: number[], seconds: number) => {
+      if (!values.length) return 0;
+      values.sort((x, y) => y - x);
+      return values[Math.min(values.length - 1, Math.max(0, Math.round(seconds / periodT / 4) - 1))];
+    };
+    const songSolid = solidOf(
+      found.map((h) => h.v),
+      duration,
+    ) || 1;
+    const NEAR = 2.5;
+    let lo = 0;
+    let hi = 0;
     for (const h of found) {
-      const t = frameTime(h.f);
-      while (bi < beats.length - 1 && Math.abs(beats[bi + 1] - t) <= Math.abs(beats[bi] - t)) bi++;
-      const onBeat = Math.abs(beats[bi] - t) <= 0.05;
-      const strength = h.v / solid;
-      if (strength >= 0.55 || (onBeat && strength >= 0.25)) hits.push({ t, s: Math.min(1, strength) });
+      while (found[lo].t < h.t - NEAR) lo++;
+      while (hi < found.length && found[hi].t <= h.t + NEAR) hi++;
+      const from = Math.max(0, h.t - NEAR);
+      const to = Math.min(duration, h.t + NEAR);
+      const local = solidOf(
+        found.slice(lo, hi).map((x) => x.v),
+        to - from,
+      );
+      h.rel = h.v / Math.max(local, 0.4 * songSolid);
     }
+
+    const cand = found.filter((h) => h.rel >= 0.15);
+    const alike = (x: Peak, y: Peak) => x.rel >= 0.45 * y.rel && y.rel >= 0.45 * x.rel;
+    // Is there a candidate of similar weight at time t, give or take?
+    const stroke = (t: number, give: number, like: Peak) => {
+      let l = 0;
+      let r = cand.length;
+      while (l < r) {
+        const m = (l + r) >> 1;
+        if (cand[m].t < t - give) l = m + 1;
+        else r = m;
+      }
+      for (; l < cand.length && cand[l].t <= t + give; l++) if (alike(cand[l], like)) return true;
+      return false;
+    };
+    // The spacing of the tightest even run h belongs to, or 0 if it stands alone.
+    const pulseOf = (h: Peak, i: number) => {
+      let tightest = 0;
+      for (const dir of [-1, 1]) {
+        for (let k = i + dir; k >= 0 && k < cand.length; k += dir) {
+          const d = cand[k].t - h.t;
+          if (Math.abs(d) > 1.2 || (tightest && Math.abs(d) >= tightest)) break;
+          if (Math.abs(d) < 0.06 || !alike(cand[k], h)) continue;
+          const give = Math.max(0.02, 0.06 * Math.abs(d));
+          // Three evenly spaced: h in the middle, or h at one end.
+          if (stroke(h.t - d, give, h) || stroke(h.t + 2 * d, give, h)) {
+            tightest = Math.abs(d);
+            break;
+          }
+        }
+      }
+      return tightest;
+    };
+    let bi = 0;
+    cand.forEach((h, i) => {
+      while (bi < beats.length - 1 && Math.abs(beats[bi + 1] - h.t) <= Math.abs(beats[bi] - h.t)) bi++;
+      const onBeat = Math.abs(beats[bi] - h.t) <= 0.05;
+      const pulse = h.rel >= 0.3 ? pulseOf(h, i) : 0;
+      // On the beat a lighter stroke counts too: the tracker has already vouched for the place.
+      if (onBeat || h.rel >= 0.7 || pulse > 0) hits.push({ t: h.t, s: Math.min(1, h.rel), fast: pulse > 0 && pulse < 0.22 });
+    });
   }
 
   // Loudness around each beat, in decibels, stretched between the song's own quiet and loud.
