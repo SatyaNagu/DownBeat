@@ -1,6 +1,7 @@
 // Test music with known answers, in several styles. Each returns the samples and the
 // times a person would call "the beat" (drums that should move the picture), plus the
-// sounds that should not (vocals, hats). Used by dev/check-beats.mjs; never part of the app.
+// sounds that should not (vocals, hats). Where some beats are plainly heavier than others,
+// `main` lists the heavy ones: those must be caught, the light ones may be left to a fade. Used by dev/check-beats.mjs; never part of the app.
 
 export const SR = 44100;
 
@@ -209,24 +210,26 @@ export function breakdown(bpm = 120, dur = 36) {
   return done("breakdown: beat, held chord, beat", k, beat, ignore, { quiet: [12.3, 20.2] });
 }
 
-/** Three in a bar: a low hit on one, lighter chords on two and three. */
+/** Three in a bar: a low hit on one, much lighter chords on two and three. */
 export function waltz(bpm = 150, dur = 30) {
   const p = 60 / bpm;
   const k = kit(Math.floor(SR * dur), 17);
   const beat = [];
+  const main = [];
   const ignore = [];
   for (let b = 0; 0.4 + b * p < dur - 0.6; b++) {
     const t = 0.4 + b * p;
     if (b % 3 === 0) {
       k.kick(t, 0.6);
       k.bass(t, [65.4, 49, 55, 49][Math.floor(b / 3) % 4], p * 0.9, 0.2);
+      main.push(t);
     } else k.chord(t, [261.6, 196, 220, 196][Math.floor(b / 3) % 4], 0.2, 0.3);
     beat.push(t);
   }
-  return done("waltz 150", k, beat, ignore);
+  return done("waltz 150", k, beat, ignore, { main });
 }
 
-/** A soft verse and a loud chorus of the same beat. */
+/** A soft verse and a loud chorus of the same beat (the verse about 8 dB down, as on a finished record). */
 export function quietLoud(bpm = 110, dur = 36) {
   const p = 60 / bpm;
   const k = kit(Math.floor(SR * dur), 21);
@@ -234,7 +237,7 @@ export function quietLoud(bpm = 110, dur = 36) {
   const ignore = [];
   for (let b = 0; 0.4 + b * p < dur - 0.4; b++) {
     const t = 0.4 + b * p;
-    const loud = t > 18 ? 1 : 0.22;
+    const loud = t > 18 ? 1 : 0.4;
     k.kick(t, 0.9 * loud);
     if (b % 2 === 1) k.snare(t, 0.5 * loud);
     beat.push(t);

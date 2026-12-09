@@ -355,10 +355,10 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
   // Every sharp change in the sound is a candidate. Each is measured by how much sound
   // arrives with it, so a drum outweighs a hi-hat and a singer's vibrato counts for nothing,
   // and judged against the solid hits around it, so a soft verse keeps its own beat.
-  // Then the beat decides. A candidate counts when it lands on the beat, or when it is part of
-  // the beat's own pattern: the same stroke is there again a beat earlier and a beat later (the
-  // off-beat kick that answers the snare, every stroke of a double-time passage). A note that
-  // comes once, between beats, is melody and is left alone, unless it is too big to ignore.
+  // Then: the strong ones count, wherever they fall. A softer one counts only when it is part
+  // of the beat's own pattern: the same stroke is there again a beat earlier and a beat later
+  // (the off-beat kick that answers the snare, every stroke of a double-time passage). A light
+  // note, on the beat or off it, is melody and is left alone.
   const hits: Hit[] = [];
   {
     type Peak = { f: number; t: number; v: number; rel: number };
@@ -471,16 +471,17 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
     // Light strokes must come every beat. A heavy one may come once every two or four, as the
     // kick that answers the snare does, if it is as heavy each time.
     const recurs = (h: Peak) => every(h, 1, 0.3) || (h.rel >= 0.5 && (every(h, 2, 0.5) || every(h, 4, 0.5)));
-    let bi = 0;
     cand.forEach((h, i) => {
-      while (bi < beats.length - 1 && Math.abs(beats[bi + 1] - h.t) <= Math.abs(beats[bi] - h.t)) bi++;
-      const onBeat = Math.abs(beats[bi] - h.t) <= 0.05;
+      // A strong hit always counts.
       const strong = h.rel >= 0.7;
-      const pattern = !onBeat && !strong && h.rel >= 0.3 && recurs(h);
-      if (!onBeat && !strong && !pattern) return;
       const pulse = h.rel >= 0.3 ? pulseOf(h, i) : 0;
-      // On the beat a lighter stroke counts too: the tracker has already vouched for the place.
-      hits.push({ t: h.t, s: Math.min(1, h.rel), fast: pulse > 0 && pulse < 0.22 });
+      const fast = pulse > 0 && pulse < 0.22;
+      // A softer one counts only when it keeps the rhythm going: a stroke of a fast run, or one
+      // with some weight of its own (against its neighbours and against the song) that comes
+      // round again with the beat. Notes in a passage with no beat of its own do not.
+      const keeps = !strong && (fast || (h.rel >= 0.4 && h.v >= 0.28 * songSolid)) && recurs(h);
+      if (!strong && !keeps) return;
+      hits.push({ t: h.t, s: Math.min(1, h.rel), fast });
     });
   }
 

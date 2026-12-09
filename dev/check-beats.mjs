@@ -15,19 +15,20 @@ for (const make of ALL) {
   const plan = buildPlan(an, 0, an.duration, "beat", 9999);
   const hard = plan.segs.filter((s) => s.n > 0 && !s.soft).map((s) => s.start);
   const soft = plan.segs.filter((s) => s.soft).map((s) => s.start);
-  const caught = song.beat.filter((t) => near(hard, t, TOL)).length;
+  const must = song.main ?? song.beat;
+  const caught = must.filter((t) => near(hard, t, TOL)).length;
   const wrong = hard.filter((t) => !near(song.beat, t, TOL));
   const onIgnored = wrong.filter((t) => near(song.ignore, t, TOL)).length;
   const inQuiet = song.quiet ? hard.filter((t) => t > song.quiet[0] && t < song.quiet[1]).length : 0;
-  const recall = caught / song.beat.length;
+  const recall = caught / must.length;
   worst = Math.min(worst, recall);
   console.log(
-    `${song.name.padEnd(36)} ${an.bpm.toFixed(0).padStart(3)} BPM  beats caught ${String(caught).padStart(3)}/${String(song.beat.length).padEnd(3)} (${(recall * 100).toFixed(0).padStart(3)}%)  ` +
+    `${song.name.padEnd(36)} ${an.bpm.toFixed(0).padStart(3)} BPM  ${song.main ? "heavy beats" : "beats caught"} ${String(caught).padStart(3)}/${String(must.length).padEnd(3)} (${(recall * 100).toFixed(0).padStart(3)}%)  ` +
       `cuts off the beat ${String(wrong.length).padStart(2)} (${onIgnored} on a voice or hat)  gentle fades ${soft.length}` +
       (song.quiet ? `  cuts in the held chord ${inQuiet}` : ""),
   );
   if (wrong.length) console.log("    off the beat at: " + wrong.slice(0, 14).map((t) => t.toFixed(2)).join(" ") + (wrong.length > 14 ? " ..." : ""));
-  const missed = song.beat.filter((t) => !near(hard, t, TOL));
+  const missed = must.filter((t) => !near(hard, t, TOL));
   if (missed.length) console.log("    missed: " + missed.slice(0, 14).map((t) => t.toFixed(2)).join(" ") + (missed.length > 14 ? " ..." : ""));
 }
 
