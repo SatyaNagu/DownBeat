@@ -92,7 +92,8 @@ export async function exportMontage(job: ExportJob): Promise<Blob> {
     let seg = -1;
     for (let f = 0; f < frames; f++) {
       if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
-      const t = plan.t0 + f / fps;
+      // The middle of the frame's time on screen, so a cut lands on the frame nearest the hit, never a whole frame late.
+      const t = plan.t0 + (f + 0.5) / fps;
       // Find this frame's photo before drawing, so its full-size copy is ready.
       let k = Math.max(0, seg);
       while (k + 1 < plan.segs.length && plan.segs[k + 1].start <= t) k++;

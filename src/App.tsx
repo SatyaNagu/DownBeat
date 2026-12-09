@@ -16,7 +16,10 @@ const FRAMES: Record<FrameKey, { w: number; h: number; name: string; size: strin
   square: { w: 1080, h: 1080, name: "Square, 1:1", size: "1080 square", gw: 17, gh: 17 },
   tall: { w: 1080, h: 1920, name: "Tall, 9:16", size: "1080 by 1920", gw: 12, gh: 21 },
 };
-const PACES: Pace[] = ["auto", 8, 4, 2, 1, 0.5];
+const PACES: { key: Pace; name: string }[] = [
+  { key: "beat", name: "On the beat" },
+  { key: "free", name: "Free" },
+];
 
 const AUDIO = /\.(mp3|wav|m4a|aac|flac|ogg|oga|opus|weba)$/i;
 const IMAGE = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
@@ -57,14 +60,11 @@ function findBeat(buffer: AudioBuffer): Promise<Analysis> {
   });
 }
 
-/** Eight beats drawn as ticks; the tall ones are where the picture changes. */
+/** On the beat: ticks where the music hits, some close, some far. Free: ticks evenly spaced. */
 function PaceGlyph({ pace }: { pace: Pace }) {
-  const ticks = Array.from({ length: pace === 0.5 ? 16 : 8 }, (_, i) => {
-    if (pace === "auto") return [1, 0, 0, 0, 1, 0, 1, 1][i];
-    return i % Math.max(1, pace) === 0 ? 1 : 0;
-  });
+  const ticks = pace === "beat" ? [1, 0, 0, 1, 1, 0, 1, 0, 0, 1] : [1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
   return (
-    <span className="pace-glyph" data-dense={pace === 0.5 || undefined}>
+    <span className="pace-glyph" data-even={pace === "free" || undefined}>
       {ticks.map((on, i) => (
         <i key={i} data-on={on ? "" : undefined} />
       ))}
@@ -77,7 +77,8 @@ export default function App() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [song, setSong] = useState<Song | null>(null);
   const [listening, setListening] = useState(false);
-  const [pace, setPace] = useState<Pace>(initial.pace ?? "auto");
+  // Anything saved by an earlier version (a number of beats, "auto") follows the beat.
+  const [pace, setPace] = useState<Pace>(initial.pace === "free" ? "free" : "beat");
   const [frame, setFrame] = useState<FrameKey>(initial.frame ?? "wide");
   const [fade, setFade] = useState<Fade>(initial.fade ?? { on: true, secs: 1 });
   const [bloom, setBloom] = useState(initial.bloom ?? true);
@@ -336,24 +337,21 @@ export default function App() {
     if (how !== "move" || length.kind === "custom" || length.kind === "all") setLength({ kind: "custom", end: b });
   };
 
-  // Photos are being left out. Give them room: first by running longer, then, if the song is too short, by cutting faster.
+  // Photos are being left out. Give them room by running longer; a song can only hold so many.
   const fitAll = () => {
     if (!song) return;
     const n = photos.length;
     const an = song.analysis;
-    const here = buildPlan(an, t0, an.duration, pace, n).segs.length >= n;
-    if (!here) setStart(0);
-    const faster = pace === "auto" ? (["auto", 1, 0.5] as Pace[]) : PACES.slice(PACES.indexOf(pace));
-    const fits = here ? pace : faster.find((p) => roomFor(an, p) >= n);
-    if (fits === undefined) {
-      setPace(0.5);
+    if (buildPlan(an, t0, an.duration, pace, n).segs.length >= n) {
+      setLength({ kind: "fit" });
+    } else if (roomFor(an, pace) >= n) {
+      setStart(0);
+      setLength({ kind: "fit" });
+    } else {
+      setStart(0);
       setLength({ kind: "all" });
-      say(`This song has room for ${roomFor(an, 0.5)} photos at the fastest pace. The rest are left out.`);
-      return;
+      say(`This song has room for ${roomFor(an, pace)} photos ${pace === "beat" ? "on the beat" : "at this pace"}. The rest are left out.`);
     }
-    if (fits !== pace) say(`${paceLabel(fits)} now, so all ${n} photos fit in the song.`);
-    setPace(fits);
-    setLength({ kind: "fit" });
   };
 
   const render = useCallback(async () => {
@@ -525,10 +523,11 @@ export default function App() {
       </section>
 
       <section className="tile pace-tile">
-        <div className="pace" role="radiogroup" aria-label="How often the photo changes">
-          {PACES.map((p) => (
-            <button key={p} role="radio" aria-checked={pace === p} aria-label={paceLabel(p)} title={paceLabel(p)} className="pace-opt press" onClick={() => setPace(p)}>
-              <PaceGlyph pace={p} />
+        <div className="pace" role="radiogroup" aria-label="When the photo changes">
+          {PACES.map((o) => (
+            <button key={o.key} role="radio" aria-checked={pace === o.key} title={paceLabel(o.key)} className="pace-opt press" onClick={() => setPace(o.key)}>
+              <PaceGlyph pace={o.key} />
+              {o.name}
             </button>
           ))}
         </div>

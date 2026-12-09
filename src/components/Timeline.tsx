@@ -144,19 +144,14 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
       g.roundRect(x, mid - h, bar, h * 2, bar / 2);
       g.fill();
     }
-    // The beats, as a row of dots under the wave; bar starts are larger. Dense songs show bar starts only.
-    const perBeat = (an.period / span) * W;
-    for (let i = 0; i < an.beats.length; i++) {
-      const b = an.beats[i];
-      if (b < t0 - 0.001 || b > t1) continue;
-      const down = (((i - an.down) % 4) + 4) % 4 === 0;
-      if (!down && perBeat < 7 * dpr) continue;
-      const x = ((b - t0) / span) * W;
-      const hit = t - b;
-      const glow = hit >= 0 && hit < 0.25;
-      g.fillStyle = glow ? "#fff" : x <= played ? color : down ? "#8a7fa8" : "#5a5074";
+    // The hits the picture follows, as dots under the wave: larger for harder ones. Where there are none, nothing hits.
+    for (const h of plan.hits) {
+      const x = ((h.t - t0) / span) * W;
+      const ago = t - h.t;
+      const lit = ago >= 0 && ago < 0.25;
+      g.fillStyle = lit ? "#fff" : x <= played ? color : h.s >= 0.75 ? "rgba(255, 255, 255, 0.5)" : "rgba(255, 255, 255, 0.3)";
       g.beginPath();
-      g.arc(Math.max(2 * dpr, x), H - 5 * dpr, (down ? 2.6 : 1.6) * dpr * (glow ? 1.5 : 1), 0, Math.PI * 2);
+      g.arc(Math.max(2 * dpr, x), H - 5 * dpr, (1.4 + 1.4 * h.s) * dpr * (lit ? 1.5 : 1), 0, Math.PI * 2);
       g.fill();
     }
   };

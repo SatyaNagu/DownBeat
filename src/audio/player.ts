@@ -30,7 +30,10 @@ export class Player {
   }
 
   time() {
-    return this.playing ? this.base + this.now() - this.anchor : this.base;
+    if (!this.playing) return this.base;
+    // Sound reaches the ears a little after it is scheduled (more over Bluetooth). The picture waits for it.
+    const late = this.buffer && this.ctx ? Math.min(0.3, Math.max(0, this.ctx.outputLatency || 0)) : 0;
+    return Math.max(this.base, this.base + this.now() - this.anchor - late);
   }
 
   /** The current time, wrapped back to the start once the end is reached. Call once per frame. */

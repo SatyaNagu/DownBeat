@@ -1,7 +1,12 @@
-import type { Analysis } from "../audio/analyze";
+import type { Analysis, Hit } from "../audio/analyze";
 
-/** Beats a photo is held for, or "auto" to follow the song's energy. */
-export type Pace = "auto" | 0.5 | 1 | 2 | 4 | 8;
+/** When the photo changes: on the hits in the music, or at a steady pace that ignores them. */
+export type Pace = "beat" | "free";
+
+/** Seconds each photo is held when the pace is free. */
+export const FREE_HOLD = 1;
+/** Two cuts are never closer than this, however fast the hits come. */
+const MIN_GAP = 0.2;
 
 export type Segment = {
   /** Position in the montage: 0 for the first photo shown, 1 for the next... */
@@ -10,76 +15,83 @@ export type Segment = {
   end: number;
   /** Index into the photo list. Photos come round again when the montage outlasts them. */
   photo: number;
-  /** True when this cut lands on the first beat of a bar. */
+  /** True when this cut lands on one of the song's hardest hits. */
   down: boolean;
+  /** True when nothing hits here: the photo fades in instead of cutting. */
+  soft: boolean;
 };
 
 export type Plan = {
   t0: number;
   t1: number;
   segs: Segment[];
-  beats: number[];
+  /** The hits the picture reacts to, inside the montage. Empty when the pace is free. */
+  hits: Hit[];
 };
 
-const mod = (a: number, n: number) => ((a % n) + n) % n;
+type Cut = { t: number; down: boolean; soft: boolean };
 
-/** How many beats a photo holds in the bar that beat `i` belongs to. */
-function holdAt(an: Analysis, i: number, pace: Pace): number {
-  let hold: number;
-  if (pace === "auto") {
-    const bar = i - mod(i - an.down, 4);
-    let e = 0;
-    let n = 0;
-    for (let k = bar; k < bar + 4; k++) {
-      if (an.energy[k] !== undefined) {
-        e += an.energy[k];
-        n++;
+const beatCutsOf = new WeakMap<Analysis, Cut[]>();
+
+/**
+ * Where the picture changes when it follows the music: on every hit that can be heard.
+ * Where a passage has no hits (an intro, a held bass note), the photos still move on,
+ * gently and slower, on the song's underlying beat.
+ */
+function beatCuts(an: Analysis): Cut[] {
+  const known = beatCutsOf.get(an);
+  if (known) return known;
+
+  // Hardest hits first, so a hit is never dropped in favour of a weaker one beside it.
+  const kept: Hit[] = [];
+  for (const h of [...an.hits].sort((x, y) => y.s - x.s || x.t - y.t)) {
+    if (!kept.some((k) => Math.abs(k.t - h.t) < MIN_GAP)) kept.push(h);
+  }
+  kept.sort((x, y) => x.t - y.t);
+
+  const hold = (an.period < 0.4 ? 4 : an.period > 0.8 ? 1 : 2) * an.period;
+  const cuts: Cut[] = [];
+  let last = 0;
+  let bi = 0;
+  const fill = (to: number) => {
+    for (; bi < an.beats.length && an.beats[bi] < to; bi++) {
+      const t = an.beats[bi];
+      if (t - last >= hold * 0.9 && to - t >= hold * 0.6) {
+        cuts.push({ t, down: false, soft: true });
+        last = t;
       }
     }
-    e = n ? e / n : 0.5;
-    hold = e < 0.34 ? 4 : e < 0.7 ? 2 : 1;
-    // Very fast songs would strobe; very slow ones would drag.
-    if (an.period < 0.4) hold *= 2;
-    else if (an.period > 0.8) hold /= 2;
-  } else {
-    hold = pace;
+  };
+  for (const h of kept) {
+    fill(h.t);
+    cuts.push({ t: h.t, down: h.s >= 0.75, soft: false });
+    last = h.t;
   }
-  return hold;
-}
-
-/** The times at which the picture changes, from the song's beats and the chosen pace. */
-export function cutTimes(an: Analysis, pace: Pace): { t: number; down: boolean }[] {
-  const cuts: { t: number; down: boolean }[] = [];
-  an.beats.forEach((t, i) => {
-    const pos = i - an.down;
-    const hold = holdAt(an, i, pace);
-    const whole = Math.max(1, hold);
-    if (mod(pos, whole) === 0) cuts.push({ t, down: mod(pos, 4) === 0 });
-    if (hold < 1) {
-      const next = an.beats[i + 1] ?? t + an.period;
-      cuts.push({ t: (t + next) / 2, down: false });
-    }
-  });
+  fill(an.duration);
+  beatCutsOf.set(an, cuts);
   return cuts;
 }
 
 export function buildPlan(an: Analysis, t0: number, t1: number, pace: Pace, photoCount: number): Plan {
   const count = Math.max(1, photoCount);
-  const inside = cutTimes(an, pace).filter((c) => c.t > t0 + 0.2 && c.t < t1 - 0.2);
-  // A montage rarely starts exactly on a cut. If the opening photo would be gone much
-  // sooner than the one after it, let it hold until the second cut instead.
-  if (inside.length > 1 && inside[0].t - t0 < 0.6 * (inside[1].t - inside[0].t)) inside.shift();
-  const marks = [{ t: t0, down: true }, ...inside];
+  let inside: Cut[];
+  if (pace === "free") {
+    inside = [];
+    for (let t = t0 + FREE_HOLD; t < t1 - FREE_HOLD / 2; t += FREE_HOLD) inside.push({ t, down: false, soft: true });
+  } else {
+    inside = beatCuts(an).filter((c) => c.t > t0 + MIN_GAP && c.t < t1 - 0.2);
+  }
+  const marks: Cut[] = [{ t: t0, down: true, soft: false }, ...inside];
   const segs: Segment[] = marks.map((m, n) => ({
     n,
     start: m.t,
     end: marks[n + 1]?.t ?? t1,
     photo: n % count,
     down: m.down,
+    soft: m.soft,
   }));
-  const a = an.beats.findIndex((b) => b >= t0 - 0.001);
-  const beats = a < 0 ? [] : an.beats.slice(a).filter((b) => b < t1);
-  return { t0, t1, segs, beats };
+  const hits = pace === "free" ? [] : an.hits.filter((h) => h.t >= t0 - 0.001 && h.t < t1);
+  return { t0, t1, segs, hits };
 }
 
 /** How long the montage runs. */
@@ -133,8 +145,5 @@ export function segmentAt(plan: Plan, t: number): Segment {
 }
 
 export function paceLabel(pace: Pace): string {
-  if (pace === "auto") return "Cuts follow the song's energy";
-  if (pace === 0.5) return "Two photos every beat";
-  if (pace === 1) return "A photo every beat";
-  return `A photo every ${pace} beats`;
+  return pace === "free" ? "A photo a second, whatever the music does" : "Photos change on the hits in the music";
 }

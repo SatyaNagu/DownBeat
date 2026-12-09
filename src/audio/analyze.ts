@@ -15,11 +15,18 @@ export type Analysis = {
   down: number;
   /** How loud the song is around each beat, 0 (its quietest) to 1 (its loudest). */
   energy: number[];
+  /**
+   * The hits you can hear: a drum, a drop, a stab. `s` is how hard, 0 to 1. The beats above
+   * are a steady grid that carries on through quiet passages; these are only where something lands.
+   */
+  hits: Hit[];
   /** Loudness over time, 0..1, for drawing the waveform. */
   rms: Float32Array;
   /** Entries of `rms` per second. */
   rmsRate: number;
 };
+
+export type Hit = { t: number; s: number };
 
 const N = 1024;
 const HOP = 256;
@@ -328,6 +335,46 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
   const weight = bass.map((v, o) => v / bassMean + (1.5 * change[o]) / changeMean);
   const down = weight.indexOf(Math.max(...weight));
 
+  // The hits. A peak in the onset curve is a hit if it is hard enough: half as hard as the
+  // song's solid hits anywhere, or a quarter as hard when it lands on the beat, where a
+  // softer drum still counts. Quiet clicks in a quiet passage are marked down, and anything
+  // that repeats faster than five times a second is a roll or a wobbling bass, not a beat:
+  // only its first stroke counts.
+  const hits: Hit[] = [];
+  {
+    const reach = Math.max(2, Math.round(0.05 / hopT));
+    const loud = percentile(rms, 0.95) || 1;
+    const found: { f: number; v: number }[] = [];
+    for (let f = 1; f < frames - 1; f++) {
+      const v = flux[f];
+      if (v <= 0) continue;
+      let top = true;
+      for (let k = Math.max(0, f - reach); k <= Math.min(frames - 1, f + reach) && top; k++) {
+        if (flux[k] > v || (flux[k] === v && k < f)) top = false;
+      }
+      if (!top) continue;
+      let level = 0;
+      for (let k = f; k <= Math.min(frames - 1, f + 6); k++) level = Math.max(level, rms[k]);
+      found.push({ f, v: (flux[f - 1] + v + flux[f + 1]) * Math.min(1, level / (0.25 * loud)) });
+    }
+    const roll = Math.round(0.2 / hopT);
+    const single = found.filter((h, i) => {
+      for (let k = i - 1; k >= 0 && h.f - found[k].f <= roll; k--) if (found[k].v >= 0.6 * h.v) return false;
+      return true;
+    });
+    // What a solid hit measures in this song: one of its strongest, but not a one-off.
+    const ranked = single.map((h) => h.v).sort((a, b) => b - a);
+    const solid = ranked[Math.min(ranked.length - 1, Math.floor(beats.length / 4))] || 1;
+    let bi = 0;
+    for (const h of single) {
+      const t = frameTime(h.f);
+      while (bi < beats.length - 1 && Math.abs(beats[bi + 1] - t) <= Math.abs(beats[bi] - t)) bi++;
+      const onBeat = Math.abs(beats[bi] - t) <= 0.05;
+      const strength = h.v / solid;
+      if (strength >= 0.55 || (onBeat && strength >= 0.25)) hits.push({ t, s: Math.min(1, strength) });
+    }
+  }
+
   // Loudness around each beat, in decibels, stretched between the song's own quiet and loud.
   const dB = beats.map((t, i) => {
     const a = frameOf(t);
@@ -356,7 +403,7 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
   for (let i = 0; i < frames; i++) if (rms[i] > peak) peak = rms[i];
   if (peak > 0) for (let i = 0; i < frames; i++) rms[i] /= peak;
 
-  return { duration, bpm: 60 / periodT, period: periodT, beats, down, energy, rms, rmsRate: 1 / hopT };
+  return { duration, bpm: 60 / periodT, period: periodT, beats, down, energy, hits, rms, rmsRate: 1 / hopT };
 }
 
 /** A made-up song for the empty screen, so the app can show what it does before anything is dropped. */
@@ -378,5 +425,6 @@ export function demoAnalysis(): Analysis {
     const bed = 0.16 + 0.1 * Math.sin(t * 2.1) * Math.sin(t * 0.7);
     rms[i] = Math.min(1, (bed + hit * 0.75 + off) * (0.45 + 0.55 * energy[Math.min(count - 1, b)]));
   }
-  return { duration, bpm, period, beats, down: 0, energy, rms, rmsRate };
+  const hits = beats.map((t, i) => ({ t, s: i % 4 === 0 ? 1 : 0.4 + 0.5 * energy[i] }));
+  return { duration, bpm, period, beats, down: 0, energy, hits, rms, rmsRate };
 }

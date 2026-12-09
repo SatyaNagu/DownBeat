@@ -376,7 +376,7 @@ kbd {
   }
 }
 
-/* Pace: each choice is two bars of beats, with the cuts standing tall */
+/* Pace: on the beat, or free of it. Each choice is drawn as where its cuts fall. */
 .pace-tile {
   grid-area: pace;
   view-transition-name: pace;
@@ -386,12 +386,18 @@ kbd {
   gap: 4px;
 }
 .pace-opt {
-  display: grid;
+  display: flex;
   flex: 1;
-  height: 42px;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 46px;
+  min-width: 0;
   border-radius: 12px;
-  color: #8177a0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .pace-opt:hover {
   color: var(--text);
@@ -400,6 +406,9 @@ kbd {
 .pace-opt[aria-checked="true"] {
   background: rgb(255 255 255 / 0.1);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+  color: var(--text);
+}
+.pace-opt[aria-checked="true"] .pace-glyph {
   color: var(--glow);
 }
 .pace-glyph {
@@ -419,11 +428,8 @@ kbd {
   height: 16px;
   opacity: 1;
 }
-.pace-glyph[data-dense] {
-  gap: 1.25px;
-}
-.pace-glyph[data-dense] i {
-  width: 1.25px;
+.pace-glyph[data-even] i[data-on] {
+  height: 11px;
 }
 .tile-note {
   display: block;
