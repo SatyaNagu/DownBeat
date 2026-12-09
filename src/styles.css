@@ -169,13 +169,17 @@ kbd {
   view-transition-name: brand;
 }
 /* The name keeps time. */
-.mark-dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 999px;
-  background: var(--glow);
-  scale: calc(1 + var(--kick) * 0.75);
-  box-shadow: 0 0 calc(var(--kick) * 20px) color-mix(in srgb, var(--glow) 80%, transparent);
+.mark {
+  width: auto;
+  height: 30px;
+  overflow: visible;
+}
+/* The dot of the d is the hit: it swells on the beat. */
+.mark-hit {
+  transform-box: fill-box;
+  transform-origin: center;
+  scale: calc(1 + var(--kick) * 0.16);
+  filter: drop-shadow(0 0 calc(var(--kick) * 22px) rgb(255 79 123 / 0.8));
 }
 
 /* ---------- Stage ---------- */
@@ -1375,7 +1379,10 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mark-dot,
+  .mark-hit {
+    filter: none;
+  }
+  .mark-hit,
   .bpm b,
   .ring > svg {
     scale: 1;

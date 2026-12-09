@@ -393,15 +393,27 @@ export default function App() {
       const blob = await render();
       if (!blob) return;
       const name = `${song.name} montage.mp4`;
+      const size = `${(blob.size / 1048576).toFixed(1)} MB`;
+      if ("__TAURI_INTERNALS__" in window) {
+        // The desktop app: the shell writes the file into Downloads and opens the folder on it.
+        const { invoke } = await import("@tauri-apps/api/core");
+        const path = await invoke<string>("save_video", new Uint8Array(await blob.arrayBuffer()), {
+          headers: { "x-name": encodeURIComponent(name) },
+        });
+        say(`Saved to Downloads: ${path.split(/[\\/]/).pop()} (${size})`);
+        void invoke("reveal", { path }).catch(() => {});
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = name;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 120_000);
-      say(`Saved ${name} (${(blob.size / 1048576).toFixed(1)} MB)`);
+      say(`Saved ${name} (${size})`);
     } catch (err) {
-      say((err as Error).name === "AbortError" ? "Export cancelled" : `Export failed: ${(err as Error).message}`);
+      const why = err instanceof Error ? err.message : String(err);
+      say(err instanceof Error && err.name === "AbortError" ? "Export cancelled" : `Export failed: ${why}`);
     }
   };
 
@@ -481,7 +493,20 @@ export default function App() {
       <canvas className="ambient" ref={ambientRef} width={40} height={24} aria-hidden="true" />
 
       <div className="brand">
-        <span className="mark-dot" />
+        <svg className="mark" viewBox="0 0 100 180" aria-hidden="true">
+          <defs>
+            <linearGradient id="mark-stem" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#b4a5ff" />
+              <stop offset="1" stopColor="#ff4f7b" />
+            </linearGradient>
+            <linearGradient id="mark-hit" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#ff4f7b" />
+              <stop offset="1" stopColor="#ffa24a" />
+            </linearGradient>
+          </defs>
+          <rect x="78" y="4" width="22" height="134" rx="11" fill="url(#mark-stem)" />
+          <circle className="mark-hit" cx="50" cy="126" r="50" fill="url(#mark-hit)" />
+        </svg>
         Downbeat
       </div>
 

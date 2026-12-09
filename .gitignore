@@ -1,3 +1,10 @@
 node_modules
 dist
 demo
+
+# Rust build output and machine-specific cargo settings
+src-tauri/target
+src-tauri/.cargo
+
+# Built installers
+installer

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Downbeat">
+  <defs>
+    <linearGradient id="n-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#241d35"/><stop offset="1" stop-color="#120f18"/></linearGradient>
+    <radialGradient id="n-glow" cx="50%" cy="62%" r="55%"><stop offset="0" stop-color="#ff4f7b" stop-opacity="0.3"/><stop offset="1" stop-color="#ff4f7b" stop-opacity="0"/></radialGradient>
+    <filter id="n-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+    <clipPath id="n-tile"><rect width="256" height="256" rx="58"/></clipPath>
+    <linearGradient id="n-stem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b4a5ff"/><stop offset="1" stop-color="#ff4f7b"/></linearGradient>
+    <linearGradient id="n-dot" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4f7b"/><stop offset="1" stop-color="#ffa24a"/></linearGradient>
+  </defs>
+  <g clip-path="url(#n-tile)">
+    <rect width="256" height="256" fill="url(#n-bg)"/>
+    <rect width="256" height="256" fill="url(#n-glow)"/>
+    <rect x="84" y="216" width="100" height="6" rx="3" fill="#b4a5ff" opacity="0.3"/>
+    <circle cx="124" cy="158" r="50" fill="#ff4f7b" opacity="0.55" filter="url(#n-soft)"/>
+    <rect x="152" y="36" width="22" height="134" rx="11" fill="url(#n-stem)"/>
+    <circle cx="124" cy="158" r="50" fill="url(#n-dot)"/>
+    <circle cx="108" cy="141" r="13" fill="#fff" opacity="0.2"/>
+  </g>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#3a3150" stroke-width="3"/>
+</svg>

@@ -1,0 +1,26 @@
+[package]
+name = "downbeat"
+version = "0.1.0"
+description = "Drop photos and a song; get a montage cut to the beat"
+authors = ["SatyaNagu"]
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "downbeat_lib"
+# A plain library is all a desktop app needs. The other kinds are for phones,
+# and the dynamic one would be packed into the Windows installer as a stray file.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-single-instance = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
