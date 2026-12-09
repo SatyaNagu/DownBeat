@@ -360,7 +360,7 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
   // off-beat kick that answers the snare), or is simply too big to ignore.
   const hits: Hit[] = [];
   {
-    type Peak = { f: number; t: number; v: number; rel: number; out: number };
+    type Peak = { f: number; t: number; v: number; rel: number };
     const reach = Math.max(2, Math.round(0.05 / hopT));
     const found: Peak[] = [];
     for (let f = 1; f < frames - 1; f++) {
@@ -372,8 +372,6 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
       }
       if (!top) continue;
       let arrived = 0;
-      let was = 0;
-      let now = 0;
       for (let w = 0; w < 4; w++) {
         let before = 0;
         let n = 0;
@@ -385,11 +383,8 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
         let after = 0;
         for (let k = f + 1; k <= Math.min(frames - 1, f + 4); k++) after = Math.max(after, wide[k * 4 + w]);
         arrived += Math.max(0, after - before);
-        was += before;
-        now += after;
       }
-      // out: how far it stands out of what was already sounding (1 = not at all, 4 = four times louder).
-      found.push({ f, t: frameTime(f), v: arrived, rel: 0, out: now / Math.max(was, 1e-9) });
+      found.push({ f, t: frameTime(f), v: arrived, rel: 0 });
     }
 
     // What a solid hit measures: one of the strongest, but not a one-off. Song-wide, then near each candidate.
@@ -449,27 +444,13 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
       }
       return tightest;
     };
-    // Drowned out: a stroke at least twice as heavy lands within a fifth of a second of it.
-    const drowned = (h: Peak, i: number) => {
-      for (const dir of [-1, 1]) {
-        for (let k = i + dir; k >= 0 && k < cand.length; k += dir) {
-          if (Math.abs(cand[k].t - h.t) > 0.22) break;
-          if (cand[k].rel >= 2 * h.rel) return true;
-        }
-      }
-      return false;
-    };
     let bi = 0;
     cand.forEach((h, i) => {
       while (bi < beats.length - 1 && Math.abs(beats[bi + 1] - h.t) <= Math.abs(beats[bi] - h.t)) bi++;
       const onBeat = Math.abs(beats[bi] - h.t) <= 0.05;
-      // A light note played into quiet is heard as clearly as a heavier one in a full mix, so it
-      // needs less weight to count. One buried next to a much heavier hit is not heard as a beat.
-      const clear = h.out >= 3;
-      const pulse = h.rel >= (clear ? 0.2 : 0.3) ? pulseOf(h, i) : 0;
-      const run = pulse > 0 && (clear || !drowned(h, i));
+      const pulse = h.rel >= 0.3 ? pulseOf(h, i) : 0;
       // On the beat a lighter stroke counts too: the tracker has already vouched for the place.
-      if (onBeat || h.rel >= 0.7 || run) hits.push({ t: h.t, s: Math.min(1, h.rel), fast: pulse > 0 && pulse < 0.22 });
+      if (onBeat || h.rel >= 0.7 || pulse > 0) hits.push({ t: h.t, s: Math.min(1, h.rel), fast: pulse > 0 && pulse < 0.22 });
     });
   }
 
