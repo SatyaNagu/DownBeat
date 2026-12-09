@@ -337,9 +337,8 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
 
   // The hits. A peak in the onset curve is a hit if it is hard enough: half as hard as the
   // song's solid hits anywhere, or a quarter as hard when it lands on the beat, where a
-  // softer drum still counts. Quiet clicks in a quiet passage are marked down, and anything
-  // that repeats faster than five times a second is a roll or a wobbling bass, not a beat:
-  // only its first stroke counts.
+  // softer drum still counts. Quiet clicks in a quiet passage are marked down. A fast run
+  // (a roll, a pulsing bass) counts stroke by stroke: that is the beat speeding up.
   const hits: Hit[] = [];
   {
     const reach = Math.max(2, Math.round(0.05 / hopT));
@@ -357,16 +356,11 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
       for (let k = f; k <= Math.min(frames - 1, f + 6); k++) level = Math.max(level, rms[k]);
       found.push({ f, v: (flux[f - 1] + v + flux[f + 1]) * Math.min(1, level / (0.25 * loud)) });
     }
-    const roll = Math.round(0.2 / hopT);
-    const single = found.filter((h, i) => {
-      for (let k = i - 1; k >= 0 && h.f - found[k].f <= roll; k--) if (found[k].v >= 0.6 * h.v) return false;
-      return true;
-    });
     // What a solid hit measures in this song: one of its strongest, but not a one-off.
-    const ranked = single.map((h) => h.v).sort((a, b) => b - a);
+    const ranked = found.map((h) => h.v).sort((a, b) => b - a);
     const solid = ranked[Math.min(ranked.length - 1, Math.floor(beats.length / 4))] || 1;
     let bi = 0;
-    for (const h of single) {
+    for (const h of found) {
       const t = frameTime(h.f);
       while (bi < beats.length - 1 && Math.abs(beats[bi + 1] - t) <= Math.abs(beats[bi] - t)) bi++;
       const onBeat = Math.abs(beats[bi] - t) <= 0.05;

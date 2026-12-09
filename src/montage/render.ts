@@ -105,7 +105,11 @@ export function drawFrame(ctx: Ctx, W: number, H: number, t: number, plan: Plan,
 
   // A kick on a cut that lands on a hit, and a smaller one on each hit the photo is held through.
   // Nothing moves where nothing in the music does.
-  const punch = seg.soft ? 0 : (seg.down ? 0.075 : 0.045) * Math.exp(-local / 0.12);
+  // In a rapid run the cuts themselves are the effect: a smaller kick, no white flash, less
+  // bloom, so the screen does not strobe.
+  const before = seg.n > 0 ? plan.segs[seg.n - 1] : null;
+  const rapid = seg.end - seg.start < 0.25 || (before !== null && seg.start - before.start < 0.25);
+  const punch = seg.soft ? 0 : (rapid ? 0.03 : seg.down ? 0.075 : 0.045) * Math.exp(-local / 0.12);
   const pulse = hit && hit.t > seg.start + 0.05 ? 0.018 * power * Math.exp(-since / 0.1) : 0;
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -121,8 +125,7 @@ export function drawFrame(ctx: Ctx, W: number, H: number, t: number, plan: Plan,
   if (seg.soft && seg.n > 0 && local < SOFT) {
     const f = local / SOFT;
     shown = f * f * (3 - 2 * f);
-    const before = plan.segs[seg.n - 1];
-    place(ctx, W, H, shotFor(before.photo), before.n, 1, 0, 0, 1);
+    if (before) place(ctx, W, H, shotFor(before.photo), before.n, 1, 0, 0, 1);
   }
   const shot = shotFor(seg.photo);
   const { x, y, dw, dh } = place(ctx, W, H, shot, seg.n, p, punch, pulse, shown);
@@ -133,7 +136,7 @@ export function drawFrame(ctx: Ctx, W: number, H: number, t: number, plan: Plan,
     const hitGlow = power * Math.exp(-since / 0.24);
     const cutGlow = seg.soft ? 0 : (seg.down ? 1 : 0.6) * Math.exp(-local / 0.3);
     ctx.globalCompositeOperation = "screen";
-    ctx.globalAlpha = Math.min(1, 0.14 + 0.62 * hitGlow + 0.35 * cutGlow) * shown;
+    ctx.globalAlpha = Math.min(1, 0.14 + (rapid ? 0.35 : 1) * (0.62 * hitGlow + 0.35 * cutGlow)) * shown;
     ctx.drawImage(shot.bloom, x - dw * BLOOM_PAD, y - dh * BLOOM_PAD, dw * (1 + 2 * BLOOM_PAD), dh * (1 + 2 * BLOOM_PAD));
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
@@ -147,7 +150,7 @@ export function drawFrame(ctx: Ctx, W: number, H: number, t: number, plan: Plan,
   ctx.fillRect(0, 0, W, H);
 
   // The cut itself: a flash, gone within a few frames.
-  const flash = seg.n === 0 || seg.soft ? 0 : (seg.down ? 0.2 : 0.09) * Math.exp(-local / 0.07);
+  const flash = seg.n === 0 || seg.soft || rapid ? 0 : (seg.down ? 0.2 : 0.09) * Math.exp(-local / 0.07);
   if (flash > 0.004) {
     ctx.fillStyle = `rgba(255, 255, 255, ${flash.toFixed(3)})`;
     ctx.fillRect(0, 0, W, H);

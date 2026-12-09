@@ -5,8 +5,8 @@ export type Pace = "beat" | "free";
 
 /** Seconds each photo is held when the pace is free. */
 export const FREE_HOLD = 1;
-/** Two cuts are never closer than this, however fast the hits come. */
-const MIN_GAP = 0.2;
+/** Two cuts are never closer than this, however fast the hits come: about eight photos a second. */
+const MIN_GAP = 0.12;
 
 export type Segment = {
   /** Position in the montage: 0 for the first photo shown, 1 for the next... */
