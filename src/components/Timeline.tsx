@@ -78,6 +78,8 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
   const miniHeadRef = useRef<HTMLDivElement>(null);
   const last = useRef({ t: t0, color: "#b4a5ff", on: -1 });
   const [drag, setDrag] = useState<Drag | null>(null);
+  const peekRef = useRef<HTMLDivElement>(null);
+  const [peek, setPeek] = useState(0);
   const [size, setSize] = useState(0);
 
   const live = useRef(props);
@@ -137,7 +139,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
       const v = loudest(an, t0 + (i / count) * span, t0 + ((i + 1) / count) * span);
       const gain = fadeSecs > 0 && x > fadeX ? Math.max(0, (W - x) / (W - fadeX)) : 1;
       const h = Math.max(1.5 * dpr, Math.pow(v, 0.85) * (mid - 2 * dpr) * gain);
-      g.fillStyle = x + bar <= played ? color : "#463d5e";
+      g.fillStyle = x + bar <= played ? color : "rgba(255, 255, 255, 0.2)";
       g.beginPath();
       g.roundRect(x, mid - h, bar, h * 2, bar / 2);
       g.fill();
@@ -239,6 +241,21 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
     }
     setDrag(null);
   };
+
+  // ----- Pointing along the photos: the lane swells under the pointer and a larger copy of that photo rises above it -----
+  const hover = (e: React.PointerEvent) => {
+    const row = stripsRef.current;
+    if (!row || !hasPhotos || e.pointerType !== "mouse") return;
+    const r = row.getBoundingClientRect();
+    const x = Math.min(r.width, Math.max(0, e.clientX - r.left));
+    row.style.setProperty("--mx", (x / r.width).toFixed(4));
+    row.style.setProperty("--r", (110 / r.width).toFixed(4));
+    row.setAttribute("data-hover", "");
+    if (peekRef.current) peekRef.current.style.left = `${Math.min(r.width - 80, Math.max(80, x)).toFixed(1)}px`;
+    const n = segmentAt(plan, t0 + Math.min(0.999, x / r.width) * span).n;
+    if (n !== peek) setPeek(n);
+  };
+  const unhover = () => stripsRef.current?.removeAttribute("data-hover");
 
   // ----- The window on the whole song: drag it to move, drag an end to trim -----
   const win = useRef<{ kind: "move" | "a" | "b"; x: number; a: number; b: number } | null>(null);
@@ -371,7 +388,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
       </div>
 
       <div className="track" ref={trackRef}>
-        <div className="strips" ref={stripsRef} data-dragging={drag ? "" : undefined} data-locked={!hasPhotos || undefined}>
+        <div className="strips" ref={stripsRef} data-dragging={drag ? "" : undefined} data-locked={!hasPhotos || undefined} onPointerMove={hover} onPointerLeave={unhover}>
           {plan.segs.map((s) => {
             const photo = photos[s.photo];
             const dragging = drag?.n === s.n;
@@ -386,10 +403,11 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
                 data-drag={dragging || undefined}
                 data-out={(dragging && drag?.out) || undefined}
                 style={{
+                  "--c": ((s.start + s.end) / 2 - t0) / span,
                   left: `${((s.start - t0) / span) * 100}%`,
                   width: `${((s.end - s.start) / span) * 100}%`,
                   transform: dragging ? `translate(${drag.dx}px, ${drag.dy}px)` : undefined,
-                }}
+                } as React.CSSProperties}
                 onPointerDown={(e) => stripDown(e, s.n)}
                 onPointerMove={stripMove}
                 onPointerUp={stripUp}
@@ -399,6 +417,15 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
               </div>
             );
           })}
+{hasPhotos && plan.segs[peek] && (
+            <div className="peek" ref={peekRef} aria-hidden="true">
+              <i style={{ backgroundImage: `url(${photos[plan.segs[peek].photo]?.thumb})` }} />
+              <span>
+                <b>Photo {plan.segs[peek].photo + 1}</b>
+                {clock(plan.segs[peek].start - t0)}
+              </span>
+            </div>
+          )}
           {/* Where the photos run out and the first one comes round again */}
           {seam && (
             <div className="seam" data-flip={(seam.start - t0) / span > 0.82 || undefined} style={{ left: `${((seam.start - t0) / span) * 100}%` }}>
@@ -429,7 +456,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
       <div className="lane-head" data-lane="song">
         <div className="lane-text">
           <strong title={song?.name}>{song ? song.name : "Song"}</strong>
-          <span>{props.listening ? "Finding the beat" : song ? `${Math.round(song.bpm)} BPM, ${clock(an.duration)}` : "None yet"}</span>
+          <span>{props.listening ? "Finding the beat" : song ? `${clock(an.duration)} long` : "None yet"}</span>
         </div>
         <button className="lane-btn press" data-main={!hasSong || undefined} onClick={props.onAddSong}>
           {hasSong ? (

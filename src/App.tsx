@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { demoAnalysis, type Analysis } from "./audio/analyze";
 import { Player } from "./audio/player";
 import { Timeline, type Fade, type TimelineHandle } from "./components/Timeline";
@@ -10,10 +11,10 @@ import { drawFrame, type Look } from "./montage/render";
 type Song = { name: string; buffer: AudioBuffer; analysis: Analysis };
 type FrameKey = "wide" | "square" | "tall";
 
-const FRAMES: Record<FrameKey, { w: number; h: number; name: string; gw: number; gh: number }> = {
-  wide: { w: 1920, h: 1080, name: "Wide, 16:9", gw: 24, gh: 13.5 },
-  square: { w: 1080, h: 1080, name: "Square, 1:1", gw: 17, gh: 17 },
-  tall: { w: 1080, h: 1920, name: "Tall, 9:16", gw: 12, gh: 21 },
+const FRAMES: Record<FrameKey, { w: number; h: number; name: string; size: string; gw: number; gh: number }> = {
+  wide: { w: 1920, h: 1080, name: "Wide, 16:9", size: "1080p", gw: 24, gh: 13.5 },
+  square: { w: 1080, h: 1080, name: "Square, 1:1", size: "1080 square", gw: 17, gh: 17 },
+  tall: { w: 1080, h: 1920, name: "Tall, 9:16", size: "1080 by 1920", gw: 12, gh: 21 },
 };
 const PACES: Pace[] = ["auto", 8, 4, 2, 1, 0.5];
 
@@ -107,16 +108,20 @@ export default function App() {
   const appRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const ambientRef = useRef<HTMLCanvasElement>(null);
+  const ringRef = useRef<SVGCircleElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
   const photoPick = useRef<HTMLInputElement>(null);
   const songPick = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const live = useRef({ plan, shots, look, t0, renderT: null as number | null });
+  const live = useRef({ plan, shots, look, t0, t1, song: !!song, renderT: null as number | null });
   live.current.plan = plan;
   live.current.shots = shots;
   live.current.look = look;
   live.current.t0 = t0;
+  live.current.t1 = t1;
+  live.current.song = !!song;
 
   useEffect(() => {
     localStorage.setItem(KEY, JSON.stringify({ pace, frame, fade, bloom, length } satisfies Saved));
@@ -141,6 +146,7 @@ export default function App() {
   useEffect(() => {
     let raf = 0;
     let shown = "";
+    let room: CanvasRenderingContext2D | null = null;
     const tick = () => {
       const L = live.current;
       const t = L.renderT ?? player.current.tick();
@@ -157,9 +163,20 @@ export default function App() {
             shown = color;
           }
         }
+        // The room's light: the picture, a few dozen pixels wide, laid over the last so it glides instead of snapping.
+        const amb = ambientRef.current;
+        if (amb) {
+          room ??= amb.getContext("2d");
+          if (room) {
+            room.globalAlpha = 0.14;
+            room.filter = "blur(2px)";
+            room.drawImage(cv, -4, -3, amb.width + 8, amb.height + 6);
+          }
+        }
       }
+      if (ringRef.current) ringRef.current.style.strokeDashoffset = (1 - Math.min(1, Math.max(0, (t - L.t0) / Math.max(0.001, L.t1 - L.t0)))).toFixed(4);
       timelineRef.current?.frame(t, color);
-      if (timeRef.current) timeRef.current.textContent = clock(Math.max(0, t - L.t0));
+      if (timeRef.current) timeRef.current.textContent = L.song ? clock(Math.max(0, t - L.t0)) : "0:00";
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -186,6 +203,18 @@ export default function App() {
     return () => ro.disconnect();
   }, [frame]);
   const scale = Math.min(2, window.devicePixelRatio || 1, 1600 / Math.max(1, box.w));
+
+  // Changing the shape rearranges the whole screen, so the browser animates the move where it can.
+  const pickFrame = (k: FrameKey) => {
+    if (k === frame) return;
+    type Moving = { ready?: Promise<unknown>; finished?: Promise<unknown> };
+    const doc = document as Document & { startViewTransition?: (change: () => void) => Moving };
+    if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return setFrame(k);
+    const moving = doc.startViewTransition(() => flushSync(() => setFrame(k)));
+    // Picking another shape mid-move cuts this one short, which is fine.
+    moving.ready?.catch(() => {});
+    moving.finished?.catch(() => {});
+  };
 
   // ----- Files in -----
   const say = useCallback((text: string) => {
@@ -438,53 +467,25 @@ export default function App() {
     </span>
   );
 
+  const exportNote =
+    rendering !== null
+      ? "Click to cancel"
+      : ready
+        ? `${FRAMES[frame].size}, ${clock(t1 - t0)}, MP4`
+        : !song && !photos.length
+          ? "Needs photos and a song"
+          : !song
+            ? "Needs a song"
+            : "Needs photos";
+
   return (
-    <div className="app" ref={appRef} data-over={over || undefined} data-empty={(!song && !photos.length) || undefined}>
-      <header className="top">
-        <div className="mark">
-          <span className="mark-dot" />
-          Downbeat
-        </div>
-        <div className="top-right">
-          <div className="frames" role="radiogroup" aria-label="Video shape">
-            {(Object.keys(FRAMES) as FrameKey[]).map((k) => (
-              <button
-                key={k}
-                role="radio"
-                aria-checked={frame === k}
-                aria-label={FRAMES[k].name}
-                title={FRAMES[k].name}
-                className="frame-opt press"
-                onClick={() => setFrame(k)}
-              >
-                <i style={{ width: FRAMES[k].gw, height: FRAMES[k].gh }} />
-              </button>
-            ))}
-          </div>
-          <button
-            className="bloom press"
-            role="switch"
-            aria-checked={bloom}
-            aria-label="Bloom"
-            title="The bright parts of each photo glow in their own colours, harder on the beat"
-            onClick={() => setBloom((b) => !b)}
-          >
-            <span className="bloom-lamp" />
-            Bloom
-          </button>
-          <button
-            className="export press"
-            data-busy={rendering !== null || undefined}
-            disabled={!ready}
-            title={!ready ? "Add photos and a song first" : rendering !== null ? "Click to cancel" : undefined}
-            onClick={exportVideo}
-            style={{ "--done": rendering ?? 0 } as React.CSSProperties}
-          >
-            <span className="export-fill" />
-            <span className="export-text">{rendering !== null ? `Rendering ${Math.round(rendering * 100)}%` : "Export video"}</span>
-          </button>
-        </div>
-      </header>
+    <div className="app" ref={appRef} data-shape={frame} data-over={over || undefined} data-empty={(!song && !photos.length) || undefined}>
+      <canvas className="ambient" ref={ambientRef} width={40} height={24} aria-hidden="true" />
+
+      <div className="brand">
+        <span className="mark-dot" />
+        Downbeat
+      </div>
 
       <main className="stage-wrap" ref={wrapRef}>
         <div className="stage" style={{ width: box.w, height: box.h }}>
@@ -499,27 +500,74 @@ export default function App() {
         </div>
       </main>
 
-      <section className="transport" data-off={!song || undefined}>
-        <button className="play press" onClick={toggle} aria-label={playing ? "Pause" : "Play"} disabled={!song}>
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            {playing ? <path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" /> : <path d="M8 4.6v14.8a.6.6 0 0 0 .92.5l11.3-7.4a.6.6 0 0 0 0-1L8.92 4.1A.6.6 0 0 0 8 4.6z" />}
+      <section className="tile now" data-off={!song || undefined}>
+        <div className="ring">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle className="ring-track" cx="32" cy="32" r="30" />
+            <circle className="ring-fill" ref={ringRef} cx="32" cy="32" r="30" pathLength={1} />
           </svg>
-        </button>
+          <button className="play press" onClick={toggle} aria-label={playing ? "Pause" : "Play"} disabled={!song}>
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              {playing ? <path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" /> : <path d="M8 4.6v14.8a.6.6 0 0 0 .92.5l11.3-7.4a.6.6 0 0 0 0-1L8.92 4.1A.6.6 0 0 0 8 4.6z" />}
+            </svg>
+          </button>
+        </div>
         <div className="time">
           <span ref={timeRef}>0:00</span>
-          <em>{clock(t1 - t0)}</em>
+          <em>{song ? `of ${clock(t1 - t0)}` : "No song yet"}</em>
         </div>
-        <div className="pace-wrap">
-          <span className="pace-label">{paceLabel(pace)}</span>
-          <div className="pace" role="radiogroup" aria-label="How often the photo changes">
-            {PACES.map((p) => (
-              <button key={p} role="radio" aria-checked={pace === p} aria-label={paceLabel(p)} title={paceLabel(p)} className="pace-opt press" onClick={() => setPace(p)}>
-                <PaceGlyph pace={p} />
-              </button>
-            ))}
+        {song && (
+          <div className="bpm">
+            <b>{Math.round(song.analysis.bpm)}</b>
+            <i>BPM</i>
           </div>
-        </div>
+        )}
       </section>
+
+      <section className="tile pace-tile">
+        <div className="pace" role="radiogroup" aria-label="How often the photo changes">
+          {PACES.map((p) => (
+            <button key={p} role="radio" aria-checked={pace === p} aria-label={paceLabel(p)} title={paceLabel(p)} className="pace-opt press" onClick={() => setPace(p)}>
+              <PaceGlyph pace={p} />
+            </button>
+          ))}
+        </div>
+        <span className="pace-label tile-note">{paceLabel(pace)}</span>
+      </section>
+
+      <section className="tile look">
+        <div className="frames" role="radiogroup" aria-label="Video shape">
+          {(Object.keys(FRAMES) as FrameKey[]).map((k) => (
+            <button key={k} role="radio" aria-checked={frame === k} aria-label={FRAMES[k].name} title={FRAMES[k].name} className="frame-opt press" onClick={() => pickFrame(k)}>
+              <i style={{ width: FRAMES[k].gw, height: FRAMES[k].gh }} />
+            </button>
+          ))}
+        </div>
+        <button
+          className="bloom press"
+          role="switch"
+          aria-checked={bloom}
+          aria-label="Bloom"
+          title="The bright parts of each photo glow in their own colours, harder on the beat"
+          onClick={() => setBloom((b) => !b)}
+        >
+          <span className="bloom-lamp" />
+          Bloom
+          <span className="bloom-track" />
+        </button>
+      </section>
+
+      <button
+        className="export press"
+        data-busy={rendering !== null || undefined}
+        disabled={!ready}
+        onClick={exportVideo}
+        style={{ "--done": rendering ?? 0 } as React.CSSProperties}
+      >
+        <span className="export-fill" />
+        <span className="export-text">{rendering !== null ? `Rendering ${Math.round(rendering * 100)}%` : "Export video"}</span>
+        <small>{exportNote}</small>
+      </button>
 
       <Timeline
         ref={timelineRef}
