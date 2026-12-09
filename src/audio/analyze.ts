@@ -355,9 +355,10 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
   // Every sharp change in the sound is a candidate. Each is measured by how much sound
   // arrives with it, so a drum outweighs a hi-hat and a singer's vibrato counts for nothing,
   // and judged against the solid hits around it, so a soft verse keeps its own beat.
-  // Then the music's pulse decides: a candidate counts when it lands on the beat, or is one
-  // of a run of evenly spaced strokes of similar weight (a double-time passage, a roll, an
-  // off-beat kick that answers the snare), or is simply too big to ignore.
+  // Then the beat decides. A candidate counts when it lands on the beat, or when it is part of
+  // the beat's own pattern: the same stroke is there again a beat earlier and a beat later (the
+  // off-beat kick that answers the snare, every stroke of a double-time passage). A note that
+  // comes once, between beats, is melody and is left alone, unless it is too big to ignore.
   const hits: Hit[] = [];
   {
     type Peak = { f: number; t: number; v: number; rel: number };
@@ -415,7 +416,7 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
     const cand = found.filter((h) => h.rel >= 0.15);
     const alike = (x: Peak, y: Peak) => x.rel >= 0.45 * y.rel && y.rel >= 0.45 * x.rel;
     // Is there a candidate of similar weight at time t, give or take?
-    const stroke = (t: number, give: number, like: Peak) => {
+    const stroke = (t: number, give: number, like: Peak, least = 0) => {
       let l = 0;
       let r = cand.length;
       while (l < r) {
@@ -423,7 +424,7 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
         if (cand[m].t < t - give) l = m + 1;
         else r = m;
       }
-      for (; l < cand.length && cand[l].t <= t + give; l++) if (alike(cand[l], like)) return true;
+      for (; l < cand.length && cand[l].t <= t + give; l++) if (cand[l].rel >= least && alike(cand[l], like)) return true;
       return false;
     };
     // The spacing of the tightest even run h belongs to, or 0 if it stands alone.
@@ -444,13 +445,42 @@ export function analyzeMono(input: Float32Array, sampleRate: number): Analysis {
       }
       return tightest;
     };
+    // Where the same place falls `by` beats away: as far into that beat as t is into its own.
+    const samePlace = (t: number, by: number) => {
+      let i = 0;
+      let j = beats.length - 1;
+      while (i < j) {
+        const m = (i + j + 1) >> 1;
+        if (beats[m] <= t) i = m;
+        else j = m - 1;
+      }
+      const into = (t - beats[i]) / ((beats[i + 1] ?? beats[i] + periodT) - beats[i]);
+      const k = i + by;
+      if (k < 0 || k >= beats.length) return -1;
+      return beats[k] + into * ((beats[k + 1] ?? beats[k] + periodT) - beats[k]);
+    };
+    const there = (h: Peak, by: number, least: number) => {
+      const t = samePlace(h.t, by);
+      return t >= 0 && stroke(t, 0.03, h, least);
+    };
+    // Part of the pattern: there `n` beats either side, or twice running before or after.
+    const every = (h: Peak, n: number, least: number) =>
+      (there(h, -n, least) && there(h, n, least)) ||
+      (there(h, n, least) && there(h, 2 * n, least)) ||
+      (there(h, -n, least) && there(h, -2 * n, least));
+    // Light strokes must come every beat. A heavy one may come once every two or four, as the
+    // kick that answers the snare does, if it is as heavy each time.
+    const recurs = (h: Peak) => every(h, 1, 0.3) || (h.rel >= 0.5 && (every(h, 2, 0.5) || every(h, 4, 0.5)));
     let bi = 0;
     cand.forEach((h, i) => {
       while (bi < beats.length - 1 && Math.abs(beats[bi + 1] - h.t) <= Math.abs(beats[bi] - h.t)) bi++;
       const onBeat = Math.abs(beats[bi] - h.t) <= 0.05;
+      const strong = h.rel >= 0.7;
+      const pattern = !onBeat && !strong && h.rel >= 0.3 && recurs(h);
+      if (!onBeat && !strong && !pattern) return;
       const pulse = h.rel >= 0.3 ? pulseOf(h, i) : 0;
       // On the beat a lighter stroke counts too: the tracker has already vouched for the place.
-      if (onBeat || h.rel >= 0.7 || pulse > 0) hits.push({ t: h.t, s: Math.min(1, h.rel), fast: pulse > 0 && pulse < 0.22 });
+      hits.push({ t: h.t, s: Math.min(1, h.rel), fast: pulse > 0 && pulse < 0.22 });
     });
   }
 
