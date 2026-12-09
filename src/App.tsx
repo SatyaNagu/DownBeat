@@ -447,7 +447,7 @@ export default function App() {
     line = "Listening through the whole song. This takes a few seconds.";
   } else if (!song && !photos.length) {
     title = "Drop photos and a song";
-    line = "Or add each one below. Downbeat finds the beat and cuts your photos to it. Nothing leaves this computer.";
+    line = "Or add each one below. DownBeat finds the beat and cuts your photos to it. Nothing leaves this computer.";
   } else if (!song) {
     title = "Now add a song";
     line = `${plural(photos.length, "photo")} in. They cut to the beat as soon as there is music.`;
@@ -507,7 +507,7 @@ export default function App() {
           <rect x="78" y="4" width="22" height="134" rx="11" fill="url(#mark-stem)" />
           <circle className="mark-hit" cx="50" cy="126" r="50" fill="url(#mark-hit)" />
         </svg>
-        Downbeat
+        DownBeat
       </div>
 
       <main className="stage-wrap" ref={wrapRef}>

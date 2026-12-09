@@ -1,4 +1,4 @@
-//! The desktop shell. Everything Downbeat does (finding the beat, drawing, encoding) happens in
+//! The desktop shell. Everything DownBeat does (finding the beat, drawing, encoding) happens in
 //! the page; the shell gives it a window and puts the finished video in the Downloads folder.
 
 use std::{
@@ -41,7 +41,7 @@ fn safe_name(name: &str) -> String {
         .collect();
     let stem = cleaned.trim().trim_end_matches(".mp4").trim_matches(|c: char| c == '.' || c == ' ');
     if stem.is_empty() {
-        "Downbeat montage.mp4".into()
+        "DownBeat montage.mp4".into()
     } else {
         format!("{stem}.mp4")
     }
@@ -108,7 +108,7 @@ pub fn run() {
         }))
         .invoke_handler(tauri::generate_handler![save_video, reveal])
         .run(tauri::generate_context!())
-        .expect("Downbeat could not start");
+        .expect("DownBeat could not start");
 }
 
 #[cfg(test)]
@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(decode("odd%zzname%2"), "odd%zzname%2");
         assert_eq!(safe_name("a/b\\c:d?.mp4"), "a b c d.mp4");
         assert_eq!(safe_name("..\\..\\evil"), "evil.mp4");
-        assert_eq!(safe_name("  ...  "), "Downbeat montage.mp4");
+        assert_eq!(safe_name("  ...  "), "DownBeat montage.mp4");
         assert_eq!(safe_name("song montage.mp4"), "song montage.mp4");
     }
 }

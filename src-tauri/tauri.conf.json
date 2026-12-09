@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Downbeat",
+  "productName": "DownBeat",
   "version": "0.1.0",
   "identifier": "com.downbeat.montage",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Downbeat",
+        "title": "DownBeat",
         "width": 1334,
         "height": 770,
         "minWidth": 480,
