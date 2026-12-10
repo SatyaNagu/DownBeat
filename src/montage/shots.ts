@@ -45,3 +45,31 @@ export function needsBaking(photo: Photo, grade: Grade) {
   const film = filmFor(photo);
   return (!!film || !gradeIsOff(grade)) && !baked.has(keyOf(photo, film, grade));
 }
+
+// Small copies for the timeline, by photo and film. They are a few kilobytes each.
+const strips = new Map<string, string>();
+const STRIPS_KEPT = 400;
+const STRIP_SIDE = 220;
+
+/**
+ * The photo as its strip on the timeline shows it: small, and on its film while the film is on,
+ * so the timeline and the stage agree. The video's grade is not on it: that belongs to the whole video.
+ */
+export function stripOf(photo: Photo): string {
+  const film = filmFor(photo);
+  if (!film) return photo.thumb;
+  const key = `${photo.id}|${film.key}`;
+  const known = strips.get(key);
+  if (known) return known;
+  const k = STRIP_SIDE / Math.max(photo.img.width, photo.img.height, 1);
+  const small = document.createElement("canvas");
+  small.width = Math.max(1, Math.round(photo.img.width * k));
+  small.height = Math.max(1, Math.round(photo.img.height * k));
+  const g = small.getContext("2d")!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(photo.img, 0, 0, small.width, small.height);
+  const url = bake(small, film, NO_GRADE, { seed: seedOf(photo), date: photo.file?.lastModified }).toDataURL("image/jpeg", 0.8);
+  strips.set(key, url);
+  if (strips.size > STRIPS_KEPT) strips.delete(strips.keys().next().value as string);
+  return url;
+}

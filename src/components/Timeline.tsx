@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, us
 import type { Analysis } from "../audio/analyze";
 import type { Photo } from "../media/photos";
 import { filmOf } from "../montage/films";
+import { stripOf } from "../montage/shots";
 import { minLength, segmentAt, type Length, type Plan } from "../montage/plan";
 
 export type TimelineHandle = {
@@ -413,7 +414,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
                 onPointerUp={stripUp}
                 onPointerCancel={stripUp}
               >
-                <i style={{ backgroundImage: `url(${photo?.thumb})` }} />
+                <i style={{ backgroundImage: photo ? `url(${stripOf(photo)})` : undefined }} />
                 {/* A photo on a film carries the film's colour along its foot */}
                 {filmOf(photo?.film) && <b className="strip-film" data-off={photo.filmOn === false || undefined} style={{ background: filmOf(photo.film)!.tint, color: filmOf(photo.film)!.tint }} />}
               </div>
@@ -421,7 +422,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
           })}
 {hasPhotos && plan.segs[peek] && (
             <div className="peek" ref={peekRef} aria-hidden="true">
-              <i style={{ backgroundImage: `url(${photos[plan.segs[peek].photo]?.thumb})` }} />
+              <i style={{ backgroundImage: photos[plan.segs[peek].photo] ? `url(${stripOf(photos[plan.segs[peek].photo])})` : undefined }} />
               <span>
                 <b>Photo {plan.segs[peek].photo + 1}</b>
                 {clock(plan.segs[peek].start - t0)}
