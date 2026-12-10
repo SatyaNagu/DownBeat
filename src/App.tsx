@@ -4,9 +4,10 @@ import { demoAnalysis, type Analysis } from "./audio/analyze";
 import { Player } from "./audio/player";
 import { CHANNELS, DESK_AT_FIRST, Desk, heard, type ChannelKey, type DeskState } from "./components/Desk";
 import { FilmShelf } from "./components/FilmShelf";
+import { OUT_AT_FIRST, Output, RATES, SHAPES, SIZES, frameSize, sizeName, type FrameKey, type Out } from "./components/Output";
 import { Timeline, type Fade, type TimelineHandle } from "./components/Timeline";
 import { byName, demoPhotos, loadPhoto, releasePhoto, type Photo } from "./media/photos";
-import { exportMontage } from "./montage/export";
+import { exportMontage, videoBitrate } from "./montage/export";
 import { buildPlan, paceLabel, resolveRange, roomFor, type Length, type Pace } from "./montage/plan";
 import { filmOf, type Grade } from "./montage/films";
 import { segmentAt } from "./montage/plan";
@@ -19,13 +20,7 @@ type Scene = { look: Look; grade: Grade; shots: Photo[]; plain: boolean };
 const WIPE_MS = 620;
 
 type Song = { name: string; buffer: AudioBuffer; analysis: Analysis };
-type FrameKey = "wide" | "square" | "tall";
 
-const FRAMES: Record<FrameKey, { w: number; h: number; name: string; size: string; gw: number; gh: number }> = {
-  wide: { w: 1920, h: 1080, name: "Wide, 16:9", size: "1080p", gw: 24, gh: 13.5 },
-  square: { w: 1080, h: 1080, name: "Square, 1:1", size: "1080 square", gw: 17, gh: 17 },
-  tall: { w: 1080, h: 1920, name: "Tall, 9:16", size: "1080 by 1920", gw: 12, gh: 21 },
-};
 const PACES: { key: Pace; name: string }[] = [
   { key: "beat", name: "On the beat" },
   { key: "free", name: "Free" },
@@ -40,7 +35,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // The choices worth keeping between visits. Photos and the song are not kept: they stay in memory only.
-type Saved = { pace: Pace; frame: FrameKey; fade: Fade; desk: DeskState; length: Length };
+type Saved = { pace: Pace; frame: FrameKey; fade: Fade; desk: DeskState; length: Length; out: Out };
 const KEY = "downbeat:v1";
 function saved(): Partial<Saved> & { bloom?: boolean } {
   try {
@@ -48,6 +43,14 @@ function saved(): Partial<Saved> & { bloom?: boolean } {
   } catch {
     return {};
   }
+}
+
+/** The size and frame rate as they were saved, if they are ones the pad still has. */
+function outFrom(was: Partial<Out> | undefined): Out {
+  return {
+    size: SIZES.some((s) => s.size === was?.size) ? was!.size! : OUT_AT_FIRST.size,
+    fps: RATES.includes(was?.fps as number) ? was!.fps! : OUT_AT_FIRST.fps,
+  };
 }
 
 /** The desk as it was saved. Anything missing, or saved before the desk existed, starts where a new one does. */
@@ -104,6 +107,7 @@ export default function App() {
   const [frame, setFrame] = useState<FrameKey>(initial.frame ?? "wide");
   const [fade, setFade] = useState<Fade>(initial.fade ?? { on: true, secs: 1 });
   const [desk, setDesk] = useState<DeskState>(() => deskFrom(initial));
+  const [out, setOut] = useState<Out>(() => outFrom(initial.out));
   // What the last press changed, said on the stage for a moment.
   const [said, setSaid] = useState<{ text: string; n: number } | null>(null);
   // Where in the song the montage starts, and how long it runs.
@@ -169,8 +173,8 @@ export default function App() {
   live.current.song = !!song;
 
   useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify({ pace, frame, fade, desk, length } satisfies Saved));
-  }, [pace, frame, fade, desk, length]);
+    localStorage.setItem(KEY, JSON.stringify({ pace, frame, fade, desk, length, out } satisfies Saved));
+  }, [pace, frame, fade, desk, length, out]);
 
   // ----- Clock -----
   useEffect(() => {
@@ -276,7 +280,7 @@ export default function App() {
     const el = wrapRef.current;
     if (!el) return;
     const measure = () => {
-      const fa = FRAMES[frame].w / FRAMES[frame].h;
+      const fa = SHAPES[frame].ratio;
       let w = el.clientWidth;
       let h = w / fa;
       if (h > el.clientHeight) {
@@ -512,7 +516,7 @@ export default function App() {
 
   const render = useCallback(async () => {
     if (!song || !photos.length) return null;
-    const { w, h } = FRAMES[frame];
+    const { w, h } = frameSize(frame, out.size);
     player.current.pause();
     setPlaying(false);
     const abort = new AbortController();
@@ -527,6 +531,7 @@ export default function App() {
         audio: song.buffer,
         width: w,
         height: h,
+        fps: out.fps,
         signal: abort.signal,
         onProgress: (done, t) => {
           live.current.renderT = t;
@@ -538,7 +543,7 @@ export default function App() {
       abortRef.current = null;
       setRendering(null);
     }
-  }, [song, photos, frame, plan, look, grade]);
+  }, [song, photos, frame, out, plan, look, grade]);
 
   const exportVideo = async () => {
     if (rendering !== null) {
@@ -626,7 +631,7 @@ export default function App() {
 
   const hints = (
     <span className="keys">
-      {photos.length > 0 && selected === null && <span className="keys-long">Click a photo for its films. Drag it onto another to swap, or up and out to remove</span>}
+      {photos.length > 0 && selected === null && <span className="keys-long">Click a photo for films, drag it to swap, drag it up to remove</span>}
       {song && (
         <span>
           <kbd>Space</kbd> {playing ? "Pause" : "Play"}
@@ -651,11 +656,14 @@ export default function App() {
     </span>
   );
 
+  // The picture's bits and the sound's, over the length of the video.
+  const outSize = frameSize(frame, out.size);
+  const megabytes = Math.max(1, Math.round(((videoBitrate(outSize.w, outSize.h, out.fps) + 192_000) * (t1 - t0)) / 8 / 1048576));
   const exportNote =
     rendering !== null
       ? "Click to cancel"
       : ready
-        ? `${FRAMES[frame].size}, ${clock(t1 - t0)}, MP4`
+        ? `${sizeName(out.size)}, ${out.fps} frames a second\n${clock(t1 - t0)}, about ${megabytes} MB`
         : !song && !photos.length
           ? "Needs photos and a song"
           : !song
@@ -740,28 +748,7 @@ export default function App() {
 
       <Desk desk={desk} onMove={moveFader} onEye={pressEye} />
 
-      <section className="tile output">
-        <div className="out-in">
-          <div className="frames" role="radiogroup" aria-label="Video shape">
-            {(Object.keys(FRAMES) as FrameKey[]).map((k) => (
-              <button key={k} role="radio" aria-checked={frame === k} aria-label={FRAMES[k].name} title={FRAMES[k].name} className="frame-opt press" onClick={() => pickFrame(k)}>
-                <i style={{ width: FRAMES[k].gw, height: FRAMES[k].gh }} />
-              </button>
-            ))}
-          </div>
-          <button
-            className="export press"
-            data-busy={rendering !== null || undefined}
-            disabled={!ready}
-            onClick={exportVideo}
-            style={{ "--done": rendering ?? 0 } as React.CSSProperties}
-          >
-            <span className="export-fill" />
-            <span className="export-text">{rendering !== null ? `Rendering ${Math.round(rendering * 100)}%` : "Export video"}</span>
-            <small>{exportNote}</small>
-          </button>
-        </div>
-      </section>
+      <Output shape={frame} onShape={pickFrame} out={out} onOut={setOut} ready={ready} rendering={rendering} onExport={exportVideo} note={exportNote} />
 
       <Timeline
         ref={timelineRef}

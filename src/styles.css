@@ -662,6 +662,70 @@ kbd {
   flex-direction: column;
   gap: 10px;
 }
+/*
+ * The pad: sizes across, frames a second down. One press picks both, the way one pad on a
+ * drum machine is one sound at one step.
+ */
+.pads {
+  display: grid;
+  grid-template-columns: 26px repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+  color: #8177a0;
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.pads-row {
+  display: contents;
+}
+.pads-corner {
+  font-size: 10px;
+  font-weight: 600;
+}
+.pads-size {
+  padding-bottom: 1px;
+  text-align: center;
+  transition: color 160ms ease;
+}
+.pads-size[data-no] {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+.pads-rate {
+  transition: color 160ms ease;
+}
+.pads :is(.pads-size, .pads-rate)[data-on] {
+  color: var(--text);
+}
+.pad {
+  height: 22px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07);
+  transition:
+    background-color 140ms ease,
+    box-shadow 200ms ease;
+}
+.pad:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+/* The pad that is lit takes the colour of the photo on screen, and pulses with the hits like everything else */
+.pad[aria-checked="true"] {
+  background: var(--glow);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    0 0 calc(6px + var(--kick) * 12px) color-mix(in srgb, var(--glow) 70%, transparent);
+}
+.pad:disabled {
+  background: rgb(255 255 255 / 0.03);
+  box-shadow: none;
+  cursor: default;
+}
+.pad[aria-checked="true"]:disabled {
+  background: color-mix(in srgb, var(--glow) 45%, transparent);
+}
 .frames {
   display: flex;
   gap: 4px;
@@ -714,19 +778,33 @@ kbd {
 @container (min-width: 420px) {
   .out-in {
     flex-direction: row;
-    align-items: center;
+    align-items: stretch;
     gap: 14px;
   }
   .frames {
     flex: none;
-    width: 150px;
+    flex-direction: column;
+    width: 46px;
+  }
+  .frame-opt {
+    height: auto;
+    min-height: 26px;
+  }
+  .pads {
+    flex: 1.15;
   }
   .export {
     flex: 1;
+    height: auto;
+    min-height: 58px;
+    padding: 0 12px;
+    text-align: center;
   }
 }
 .export small {
   position: relative;
+  line-height: 1.35;
+  white-space: pre-line;
   font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1529,9 +1607,6 @@ kbd {
   }
   .output {
     align-self: start;
-  }
-  .export {
-    height: 50px;
   }
 }
 @media (max-width: 1100px) and (min-width: 861px) {
