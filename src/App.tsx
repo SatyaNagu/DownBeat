@@ -956,7 +956,7 @@ export default function App() {
         DownBeat
         {/* The way to every project. It is there once there is more than this stage to go to. */}
         {projects.length > 0 && (
-          <Deck projects={projects} current={project.id} name={named} onOpen={() => void showShelf()} />
+          <Deck projects={projects} current={project.id} name={named} shape={frame} onOpen={() => void showShelf()} />
         )}
       </div>
 

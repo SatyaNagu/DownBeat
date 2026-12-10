@@ -27,14 +27,15 @@ function addressOf(blob?: Blob) {
  * one on another, the open one on top. Under the pointer they spread out. With room for one more,
  * an empty print waits at the back.
  */
-export function Deck({ projects, current, name, onOpen }: { projects: Project[]; current: string; name: string; onOpen(): void }) {
+export function Deck({ projects, current, name, shape, onOpen }: { projects: Project[]; current: string; name: string; /** The shape of the video on the stage right now. */ shape: string; onOpen(): void }) {
   const open = projects.find((p) => p.id === current);
   const rest = projects.filter((p) => p.id !== current);
   const prints: (Project | null)[] = [open ?? null, ...rest].slice(0, 3);
   if (open && prints.length < 3) prints.push(null);
 
   // Each print lies a step to the left of the one on it, however narrow it is, so none is hidden.
-  const shapes = prints.map((p) => (p ? p.cover.shape : (open?.cover.shape ?? "wide")));
+  // The open project and the empty print follow the stage at once, not the copy last saved.
+  const shapes = prints.map((p) => (p && p !== open ? p.cover.shape : shape));
   const shifts: number[] = [];
   shapes.forEach((shape, i) => {
     if (i === 0) return void shifts.push(0);
