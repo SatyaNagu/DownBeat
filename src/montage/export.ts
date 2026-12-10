@@ -4,6 +4,7 @@ import {
   CanvasSource,
   Mp4OutputFormat,
   Output,
+  canEncodeAudio,
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
 } from "mediabunny";
@@ -39,6 +40,21 @@ function cutAudio(audio: AudioBuffer, t0: number, t1: number, fadeSeconds: numbe
   return out;
 }
 
+let ownAac: Promise<void> | null = null;
+/**
+ * Chrome and Edge encode AAC sound themselves. Safari, which the Mac app runs on, only does from
+ * macOS 26. Where the engine cannot, an encoder that ships with the app takes over. It is loaded
+ * only then, and only once.
+ */
+function readyForSound() {
+  ownAac ??= (async () => {
+    if (await canEncodeAudio("aac")) return;
+    const { registerAacEncoder } = await import("@mediabunny/aac-encoder");
+    registerAacEncoder();
+  })();
+  return ownAac;
+}
+
 /**
  * Renders the montage to an MP4, frame by frame, with the browser's own encoder.
  * It does not play in real time: each frame is drawn for its exact moment, so the
@@ -53,19 +69,23 @@ export async function exportMontage(job: ExportJob): Promise<Blob> {
     format.getSupportedVideoCodecs().filter((c) => c === "avc" || c === "vp9" || c === "av1"),
     { width, height },
   );
-  if (!videoCodec) throw new Error("This browser cannot encode video. Try Chrome or Edge.");
+  if (!videoCodec) throw new Error("Video cannot be encoded here. In a browser, use Chrome or Edge. The Mac app needs macOS 13.3 or newer.");
+  await readyForSound().catch(() => {});
   const audioCodec = await getFirstEncodableAudioCodec(
     format.getSupportedAudioCodecs().filter((c) => c === "aac" || c === "opus"),
     { numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate },
   );
+
+  // A montage without its song is not worth saving, so this stops here instead of exporting silence.
+  if (!audioCodec) throw new Error("The sound cannot be encoded here.");
 
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext("2d", { alpha: false })!;
   const output = new Output({ format, target: new BufferTarget() });
   const video = new CanvasSource(canvas, { codec: videoCodec, bitrate: Math.round(width * height * 4.2), keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: fps });
-  const sound = audioCodec ? new AudioBufferSource({ codec: audioCodec, bitrate: 192_000 }) : null;
-  if (sound) output.addAudioTrack(sound);
+  const sound = new AudioBufferSource({ codec: audioCodec, bitrate: 192_000 });
+  output.addAudioTrack(sound);
 
   // Full-size photos are big, so only a handful are kept at a time; the montage moves forward, not back.
   const side = Math.max(width, height);
@@ -83,10 +103,8 @@ export async function exportMontage(job: ExportJob): Promise<Blob> {
 
   try {
     await output.start();
-    if (sound) {
-      await sound.add(cutAudio(audio, plan.t0, plan.t1, look.fade));
-      sound.close();
-    }
+    await sound.add(cutAudio(audio, plan.t0, plan.t1, look.fade));
+    sound.close();
 
     const frames = Math.max(1, Math.round((plan.t1 - plan.t0) * fps));
     let seg = -1;

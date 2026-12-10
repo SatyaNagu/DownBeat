@@ -1,7 +1,7 @@
 name: Build check
 
-# Every push that touches the app is built for Windows, without publishing
-# anything, so a broken build is caught before a release is tagged.
+# Every push that touches the app is built for Windows and macOS, without
+# publishing anything, so a broken build is caught before a release is tagged.
 on:
   push:
     branches:
@@ -22,8 +22,22 @@ concurrency:
 
 jobs:
   build:
-    name: Build for Windows
-    runs-on: windows-latest
+    name: Build for ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            targets: ""
+            args: ""
+          # The Intel machines: the Apple Silicon ones are often all taken, and a
+          # job that never gets one is cancelled. The build is universal either way.
+          - name: macOS
+            os: macos-15-intel
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin --bundles app,dmg
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v5
@@ -36,6 +50,8 @@ jobs:
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
 
       - name: Cache the Rust build
         uses: Swatinem/rust-cache@v2
@@ -49,7 +65,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npm run tauri build 2>&1 | tee build.log
+          npm run tauri build -- ${{ matrix.args }} 2>&1 | tee build.log
 
       - name: Show why the build failed
         if: failure()

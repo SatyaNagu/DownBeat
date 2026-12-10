@@ -31,13 +31,77 @@ function canvas(w: number, h: number) {
   return c;
 }
 
+/** Safari's canvas cannot blur what is drawn on it, so there the blur is worked out here instead. */
+const canvasBlurs = (() => {
+  const g = document.createElement("canvas").getContext("2d");
+  return !!g && typeof g.filter === "string";
+})();
+
+/** One pass of a box blur along rows or columns. The edge pixel is carried outwards, so nothing bleeds in from outside. */
+function box(src: Float32Array, dst: Float32Array, count: number, lines: number, r: number, step: number, stride: number) {
+  const k = 1 / (2 * r + 1);
+  for (let line = 0; line < lines; line++) {
+    const at = line * stride;
+    for (let c = 0; c < 4; c++) {
+      const get = (j: number) => src[at + (j < 0 ? 0 : j >= count ? count - 1 : j) * step + c];
+      let sum = 0;
+      for (let j = -r; j <= r; j++) sum += get(j);
+      for (let i = 0; i < count; i++) {
+        dst[at + i * step + c] = sum * k;
+        sum += get(i + r + 1) - get(i - r);
+      }
+    }
+  }
+}
+
+/**
+ * A Gaussian blur done by hand, for canvases that cannot do their own: three box blurs each
+ * way come very close to one. Colours are weighted by how solid they are, so a see-through
+ * edge does not darken. `saturate` deepens the colours the way the CSS filter of that name does.
+ */
+function blurByHand(g: CanvasRenderingContext2D, w: number, h: number, sigma: number, saturate = 1) {
+  const image = g.getImageData(0, 0, w, h);
+  const d = image.data;
+  const a = new Float32Array(d.length);
+  const b = new Float32Array(d.length);
+  for (let i = 0; i < d.length; i += 4) {
+    const solid = d[i + 3] / 255;
+    a[i] = d[i] * solid;
+    a[i + 1] = d[i + 1] * solid;
+    a[i + 2] = d[i + 2] * solid;
+    a[i + 3] = d[i + 3];
+  }
+  // Three box widths that together spread as far as the Gaussian would.
+  let lo = Math.floor(Math.sqrt(4 * sigma * sigma + 1));
+  if (lo % 2 === 0) lo--;
+  const wide = Math.round((12 * sigma * sigma - 3 * lo * lo - 12 * lo - 9) / (-4 * lo - 4));
+  for (let pass = 0; pass < 3; pass++) {
+    const r = ((pass < wide ? lo : lo + 2) - 1) / 2;
+    box(a, b, w, h, r, 4, w * 4);
+    box(b, a, h, w, r, w * 4, 4);
+  }
+  const s = saturate;
+  for (let i = 0; i < d.length; i += 4) {
+    const k = a[i + 3] > 0 ? 255 / a[i + 3] : 0;
+    const red = a[i] * k;
+    const green = a[i + 1] * k;
+    const blue = a[i + 2] * k;
+    d[i] = (0.213 + 0.787 * s) * red + (0.715 - 0.715 * s) * green + (0.072 - 0.072 * s) * blue;
+    d[i + 1] = (0.213 - 0.213 * s) * red + (0.715 + 0.285 * s) * green + (0.072 - 0.072 * s) * blue;
+    d[i + 2] = (0.213 - 0.213 * s) * red + (0.715 - 0.715 * s) * green + (0.072 + 0.928 * s) * blue;
+    d[i + 3] = a[i + 3];
+  }
+  g.putImageData(image, 0, 0);
+}
+
 function backdrop(src: Drawable) {
   const { w, h } = fit(src.width, src.height, 72);
   const c = canvas(w, h);
-  const g = c.getContext("2d")!;
-  g.filter = "blur(2.5px) saturate(1.25)";
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  if (canvasBlurs) g.filter = "blur(2.5px) saturate(1.25)";
   // Drawn a little oversize so the blur has no transparent edge to bleed in from.
   g.drawImage(src, -4, -4, w + 8, h + 8);
+  if (!canvasBlurs) blurByHand(g, w, h, 2.5, 1.25);
   return c;
 }
 
@@ -68,9 +132,11 @@ function bloomOf(src: Drawable) {
   const px = Math.round(w * BLOOM_PAD);
   const py = Math.round(h * BLOOM_PAD);
   const out = canvas(w + px * 2, h + py * 2);
-  const o = out.getContext("2d")!;
-  o.filter = `blur(${Math.max(2, Math.round(w * 0.055))}px)`;
+  const o = out.getContext("2d", { willReadFrequently: !canvasBlurs })!;
+  const spread = Math.max(2, Math.round(w * 0.055));
+  if (canvasBlurs) o.filter = `blur(${spread}px)`;
   o.drawImage(lit, px, py);
+  if (!canvasBlurs) blurByHand(o, out.width, out.height, spread);
   return out;
 }
 
@@ -121,10 +187,29 @@ function thumbnail(src: Drawable) {
   });
 }
 
+/**
+ * The picture at a smaller size. Chrome and Edge resize as they copy. An engine that will not,
+ * or that hands back the full size, gets the picture drawn small on a canvas instead.
+ */
+async function resized(src: ImageBitmap, w: number, h: number): Promise<Drawable> {
+  try {
+    const out = await createImageBitmap(src, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+    if (out.width === w && out.height === h) return out;
+    out.close();
+  } catch {
+    /* drawn below instead */
+  }
+  const c = canvas(w, h);
+  const g = c.getContext("2d")!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(src, 0, 0, w, h);
+  return c;
+}
+
 export async function loadPhoto(file: File): Promise<Photo> {
   const full = await createImageBitmap(file);
   const { w, h } = fit(full.width, full.height, PREVIEW_SIDE);
-  const img = await createImageBitmap(full, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+  const img = await resized(full, w, h);
   full.close();
   const back = backdrop(img);
   return { id: `p${++seq}`, name: file.name, file, img, back, bloom: bloomOf(img), thumb: await thumbnail(img), color: colourOf(back) };
@@ -136,7 +221,7 @@ export async function fullSize(photo: Photo, side: number): Promise<Drawable> {
   const full = await createImageBitmap(photo.file);
   if (Math.max(full.width, full.height) <= side) return full;
   const { w, h } = fit(full.width, full.height, side);
-  const out = await createImageBitmap(full, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+  const out = await resized(full, w, h);
   full.close();
   return out;
 }

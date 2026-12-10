@@ -1,13 +1,13 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 builds the Windows installer from source and
-# publishes it as a GitHub Release.
+# Pushing a tag such as v0.1.0 builds the installers from source, for Windows
+# and macOS, and publishes them as a GitHub Release.
 on:
   push:
     tags:
       - "v*"
-  # Run it by hand for an existing tag, for example when the build could not
-  # get a machine the first time. The installer is added to the same release.
+  # Run it by hand for an existing tag, for example when one platform's build
+  # could not get a machine the first time. Assets are added to the same release.
   workflow_dispatch:
     inputs:
       tag:
@@ -41,8 +41,11 @@ jobs:
           | Platform | Download | Works on |
           | --- | --- | --- |
           | **Windows** | [DownBeat_${VERSION}_x64_en-US.msi]($BASE/DownBeat_${VERSION}_x64_en-US.msi) | Windows 10 and 11, 64-bit |
+          | **macOS** | [DownBeat_${VERSION}_universal.dmg]($BASE/DownBeat_${VERSION}_universal.dmg) | macOS 13.3 or newer, Apple Silicon and Intel |
 
-          **Installing:** run the installer. It is not code-signed, so Windows may show a "Windows protected your PC" notice: choose **More info**, then **Run anyway**. Windows then asks for permission to install: choose **Yes**.
+          **Installing on Windows:** run the installer. It is not code-signed, so Windows may show a "Windows protected your PC" notice: choose **More info**, then **Run anyway**. Windows then asks for permission to install: choose **Yes**.
+
+          **Installing on macOS:** open the disk image and drag DownBeat into Applications. The app is not notarised by Apple, so the first time you open it macOS will refuse: go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
 
           **What changed:** see the [changelog](https://github.com/$REPO/blob/main/CHANGELOG.md).
 
@@ -58,9 +61,23 @@ jobs:
           echo "id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id)" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build for Windows
+    name: Build for ${{ matrix.name }}
     needs: create
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            targets: ""
+            args: ""
+          # The Intel machines: the Apple Silicon ones are often all taken, and a
+          # job that never gets one is cancelled. The build is universal either way.
+          - name: macOS
+            os: macos-15-intel
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin --bundles app,dmg
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v5
@@ -75,6 +92,8 @@ jobs:
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
 
       - name: Cache the Rust build
         uses: Swatinem/rust-cache@v2
@@ -90,3 +109,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           releaseId: ${{ needs.create.outputs.release_id }}
+          args: ${{ matrix.args }}
+
+      # The build tool also attaches a packed copy of the Mac app. A release is
+      # meant to hold one file per platform, so that copy is taken off again.
+      - name: Keep one file per platform
+        if: matrix.name == 'macOS'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete-asset "$TAG" DownBeat_universal.app.tar.gz --repo "${{ github.repository }}" --yes || true

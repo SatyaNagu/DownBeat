@@ -1,6 +1,6 @@
 [package]
 name = "downbeat"
-version = "0.1.0"
+version = "0.2.0"
 description = "Drop photos and a song; get a montage cut to the beat"
 authors = ["SatyaNagu"]
 edition = "2024"

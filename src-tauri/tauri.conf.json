@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "DownBeat",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.downbeat.montage",
   "build": {
     "frontendDist": "../dist",
@@ -32,7 +32,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["msi"],
+    "targets": [
+      "msi"
+    ],
     "publisher": "SatyaNagu",
     "icon": [
       "icons/32x32.png",
@@ -45,6 +47,9 @@
       "webviewInstallMode": {
         "type": "embedBootstrapper"
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.3"
     }
   }
 }

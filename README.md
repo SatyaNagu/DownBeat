@@ -10,15 +10,32 @@ DownBeat listens to the song, finds where the music hits, and changes the photo 
 Everything happens on your computer. No uploads, no accounts, no internet needed.
 
 [![Latest release](https://img.shields.io/github/v/release/SatyaNagu/DownBeat?label=release&color=ff4f7b)](https://github.com/SatyaNagu/DownBeat/releases/latest)
-[![Windows](https://img.shields.io/badge/runs%20on-Windows-b4a5ff)](#download-and-install)
+[![Windows and macOS](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS-b4a5ff)](#download-and-install)
 [![Build check](https://github.com/SatyaNagu/DownBeat/actions/workflows/build.yml/badge.svg)](https://github.com/SatyaNagu/DownBeat/actions/workflows/build.yml)
 [![MIT licence](https://img.shields.io/github/license/SatyaNagu/DownBeat?color=ffa24a)](LICENSE)
 
-[**Download for Windows**](https://github.com/SatyaNagu/DownBeat/releases/download/v0.1.0/DownBeat_0.1.0_x64_en-US.msi) · [Watch the demo](docs/demo.mp4) · [See a finished video](docs/montage.mp4) · [User guide](#user-guide) · [Changelog](CHANGELOG.md)
+**Version 0.2 is out**, and it brings the [Mac version](#macos).
+
+[**Download for Windows**](https://github.com/SatyaNagu/DownBeat/releases/download/v0.2.0/DownBeat_0.2.0_x64_en-US.msi) · [**Download for Mac**](https://github.com/SatyaNagu/DownBeat/releases/download/v0.2.0/DownBeat_0.2.0_universal.dmg) · [Watch the demo](docs/demo.mp4) · [See a finished video](docs/montage.mp4) · [User guide](#user-guide) · [Changelog](CHANGELOG.md)
 
 <img src="docs/hero.png" alt="DownBeat with 36 photos and a song loaded: a sunset photo on the stage, the play button, the tempo, and a timeline with a strip of photos above the song's waveform" />
 
 </div>
+
+## What's new
+
+**Version 0.2.0** is the first with a Mac download.
+
+- **A Mac version.** One file for Apple Silicon and Intel Macs, built from the same code as the Windows app.
+- **Sound that exports everywhere.** Where the system cannot encode AAC sound itself, as on Macs before macOS 26, an encoder that ships with DownBeat takes over.
+- **A montage is never saved silent.** If the sound cannot be encoded at all, the export stops and says so.
+
+| Version | Windows | Mac | What it brought |
+| --- | :---: | :---: | --- |
+| [0.2.0](https://github.com/SatyaNagu/DownBeat/releases/tag/v0.2.0) | ✓ | ✓ | The Mac version |
+| [0.1.0](https://github.com/SatyaNagu/DownBeat/releases/tag/v0.1.0) | ✓ | | First release |
+
+The full list of changes is in the [changelog](CHANGELOG.md).
 
 ## Demo
 
@@ -35,7 +52,7 @@ The photos on this page are painted by code and the song is synthesised, so ever
 
 ## What it is
 
-DownBeat is a small desktop app for Windows. You give it photos and one song. It works out the tempo, finds every drum hit, drop and stab in the song, and lays your photos out so each one arrives on a hit. Press play to watch it, then export an MP4.
+DownBeat is a small desktop app for Windows and macOS. You give it photos and one song. It works out the tempo, finds every drum hit, drop and stab in the song, and lays your photos out so each one arrives on a hit. Press play to watch it, then export an MP4.
 
 There is one screen. The top half is the stage, where the video plays. Beside it are the few choices there are to make. The bottom half is the timeline: your photos in a row, the song under them, and a dot under every hit the photos cut to.
 
@@ -57,6 +74,7 @@ It is built for the person who wants a montage and does not want to learn a vide
 - **Arrange by hand.** Drag one photo onto another to swap them. Drag one up and out to remove it. Shuffle with one key.
 - **A fade out you drag.** The ending fades over as long as you like, or not at all.
 - **Fast export.** A 20-second video takes a few seconds. H.264 video with AAC sound, 30 frames a second.
+- **Windows and Mac.** The same app on both, and the Mac build is universal: one file for Apple Silicon and Intel.
 - **Private.** Your photos and your song never leave the computer. The app makes no network requests.
 - **The room follows the photo.** The whole window is lit by the picture on screen, and its colours follow it.
 
@@ -74,20 +92,39 @@ Do you want the same pace all the way through instead? Choose **Free**: a photo 
 
 ## Download and install
 
+Each release holds two separate files, one per platform. Version 0.2.0 is the first with a Mac file; 0.1.0 is Windows only.
+
 | Platform | File | Works on |
 | --- | --- | --- |
-| **Windows** | [DownBeat_0.1.0_x64_en-US.msi](https://github.com/SatyaNagu/DownBeat/releases/download/v0.1.0/DownBeat_0.1.0_x64_en-US.msi) | Windows 10 and 11, 64-bit |
+| **Windows** | [DownBeat_0.2.0_x64_en-US.msi](https://github.com/SatyaNagu/DownBeat/releases/download/v0.2.0/DownBeat_0.2.0_x64_en-US.msi) | Windows 10 and 11, 64-bit |
+| **macOS** | [DownBeat_0.2.0_universal.dmg](https://github.com/SatyaNagu/DownBeat/releases/download/v0.2.0/DownBeat_0.2.0_universal.dmg) | macOS 13.3 or newer, Apple Silicon and Intel |
 
-1. Download [DownBeat_0.1.0_x64_en-US.msi](https://github.com/SatyaNagu/DownBeat/releases/download/v0.1.0/DownBeat_0.1.0_x64_en-US.msi) (about 5 MB).
+Older versions are on the [Releases](https://github.com/SatyaNagu/DownBeat/releases) page.
+
+### Windows
+
+1. Download [DownBeat_0.2.0_x64_en-US.msi](https://github.com/SatyaNagu/DownBeat/releases/download/v0.2.0/DownBeat_0.2.0_x64_en-US.msi) (about 5 MB).
 2. Run it. The installer is not code-signed, so Windows may show a "Windows protected your PC" notice. Choose **More info**, then **Run anyway**.
 3. Windows asks for permission to install, because DownBeat is installed for everyone who uses the computer. Choose **Yes**.
 4. Open DownBeat from the Start menu or the desktop shortcut.
 
+**Coming from 0.1.0?** Close DownBeat, then run the new installer over it.
+
 Requires Windows 10 or 11, 64-bit. DownBeat uses Microsoft's WebView2, which is built into Windows 11 and most up-to-date Windows 10 installs.
 
-There is no Mac download yet. On a Mac or on Linux you can still [run it in a browser](#build-it-yourself) from the source.
+### macOS
 
-Every version is on the [Releases](https://github.com/SatyaNagu/DownBeat/releases) page.
+1. Download [DownBeat_0.2.0_universal.dmg](https://github.com/SatyaNagu/DownBeat/releases/download/v0.2.0/DownBeat_0.2.0_universal.dmg). It works on both Apple Silicon and Intel Macs.
+2. Open it and drag **DownBeat** into **Applications**.
+3. Open DownBeat. The app is not notarised by Apple, so the first time macOS will refuse to open it. Go to **System Settings → Privacy & Security**, scroll down, and choose **Open Anyway**.
+
+Requires macOS 13.3 or newer. That is the first version whose built-in browser engine can encode video.
+
+The Mac build is produced automatically and has not been tested on real hardware by the author. The two places where Macs differ from Windows, blurring a photo and encoding sound, were tested on Windows with those abilities switched off, but that is not the same as a real Mac. Please [report](https://github.com/SatyaNagu/DownBeat/issues) anything that misbehaves.
+
+### Linux
+
+There is no Linux download. You can [run it in a browser](#build-it-yourself) from the source.
 
 ## User guide
 
@@ -96,7 +133,7 @@ Every version is on the [Releases](https://github.com/SatyaNagu/DownBeat/release
 1. **Add photos and a song.** Drop them anywhere on the window, all at once or one after the other. Or use **Add photos** and **Add song** on the timeline.
 2. **Wait a few seconds.** The stage says *Finding the beat* while DownBeat listens through the song. Then the tempo appears beside the play button.
 3. **Press play.** `Space` works too. The photos cut to the music.
-4. **Export.** Click **Export video**. The button fills as it renders, and the video is saved to your **Downloads** folder. The folder opens with the video selected.
+4. **Export.** Click **Export video**. The button fills as it renders, and the video is saved to your **Downloads** folder. The folder opens with the video selected, in Explorer on Windows and in Finder on a Mac.
 
 Photos are put in order by file name. Camera file names count upwards, so that is the order they were taken in.
 
@@ -164,7 +201,7 @@ The timeline has three lanes.
 | To do this | Do this |
 | --- | --- |
 | Swap two photos | Drag one onto the other |
-| Remove a photo | Drag it up and out of the row, or click it and press `X` |
+| Remove a photo | Drag it up and out of the row, or click it and press `X` (`Delete` works too) |
 | Shuffle all of them | Press `S` |
 | Add more | Click **Add**, or drop more files on the window |
 | Change the song | Click **Change**, or drop another song on the window |
@@ -187,7 +224,7 @@ DownBeat remembers your choices between visits: the pace, the shape, the fade, B
 - **The beat is found by rules, not by magic.** The rules were tuned by ear on a small set of songs in different styles. Most music with drums works well. A song with no clear beat, or a very busy one, may cut in places you would not choose. **Free** is there for those.
 - **One song per video.** There is no way to join songs or add a voice-over.
 - **Photos only.** Video clips cannot be added.
-- **Windows only as a download.** The Mac and Linux route is the browser version.
+- **The Mac version is untested on a real Mac.** It is built by GitHub from the same code. See the note under [macOS](#macos).
 
 Found a song it gets wrong? Please [open an issue](https://github.com/SatyaNagu/DownBeat/issues) and name the song.
 
@@ -200,7 +237,7 @@ Found a song it gets wrong? Please [open an issue](https://github.com/SatyaNagu/
 | Styling | Plain CSS |
 | Finding the beat | Its own code, in a Web Worker |
 | Drawing the video | The 2D canvas |
-| Encoding the MP4 | WebCodecs, through [Mediabunny](https://mediabunny.dev) |
+| Encoding the MP4 | WebCodecs, through [Mediabunny](https://mediabunny.dev), with its AAC encoder where the system has none |
 | Type | Bricolage Grotesque and Figtree, bundled so the app works offline |
 
 A few things worth knowing about how it works:
@@ -211,11 +248,17 @@ A few things worth knowing about how it works:
 - **The plan is made before anything is drawn.** From the hits, DownBeat builds a list of cuts: which photo, from when to when, hard cut or fade. Two cuts are never closer than a fifth of a second. The preview and the export draw from the same plan, so what you see is what you get.
 - **One function draws every frame.** Given a time, it draws that moment of the video: the photo with a slow push in, the kick on a hit, the bloom, darker corners, and a short flash on a cut. The preview calls it with the player's clock. The export calls it once for every frame.
 - **Export does not wait for the song to play.** Frames are drawn and encoded as fast as the computer can go, so a video takes a fraction of its own length to render. Each photo is read again from its file at full size for the export.
+- **One codebase, two platforms.** Windows and Mac share everything. The Mac's browser engine cannot blur a canvas or, before macOS 26, encode AAC sound, so DownBeat checks for both and does the work itself where needed: the blur pixel by pixel, the sound with an encoder that is loaded only then.
 - **The shell is small.** The Rust side opens the window, keeps the app to a single running copy, and writes the finished video into Downloads without ever replacing a file that is already there.
 
 ## Build it yourself
 
-You need [Node.js](https://nodejs.org) 22 or newer. For the desktop app you also need [Rust](https://rustup.rs) (stable) and, on Windows, the Visual Studio C++ build tools.
+You need [Node.js](https://nodejs.org) 22 or newer. For the desktop app you also need [Rust](https://rustup.rs) (stable), plus one thing per platform:
+
+- **Windows:** the Visual Studio C++ build tools.
+- **Mac:** the Xcode Command Line Tools, installed with `xcode-select --install`. The full Xcode app is not needed.
+
+You only need a Mac if you want to build the Mac app on your own machine. The published Mac download is built by GitHub.
 
 ```bash
 git clone https://github.com/SatyaNagu/DownBeat.git
@@ -236,6 +279,15 @@ npm run tauri build
 
 On Windows the installer is written to `src-tauri/target/release/bundle/msi/`.
 
+On a Mac, build the universal app the way the release does:
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm run tauri build -- --target universal-apple-darwin --bundles app,dmg
+```
+
+The disk image is written to `src-tauri/target/universal-apple-darwin/release/bundle/dmg/`.
+
 ### Checking the beat
 
 ```bash
@@ -250,16 +302,18 @@ Reading your own songs this way needs [ffmpeg](https://ffmpeg.org) on your PATH.
 
 ### Publishing a release
 
-Releases build themselves. Push a version tag and GitHub builds the Windows installer from source and attaches it to a new release:
+Releases build themselves. Push a version tag and GitHub builds the Windows installer and the Mac disk image from source and attaches them to a new release:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
-Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` first, so the installer carries the same number, and update the download links on this page.
+Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` first, so the installers carry the same number, and update the download links on this page.
 
-Every push that touches the app is also test-built, without publishing anything. Tag a version only once that check is green.
+Each release gets two files: a Windows installer and a Mac disk image. If one platform fails to build, open the **Actions** tab, choose **Release**, then **Run workflow**, and enter the tag. The missing file is added to the same release.
+
+Every push that touches the app is also test-built for Windows and Mac, without publishing anything. Tag a version only once that check is green.
 
 ## Project layout
 
@@ -290,8 +344,8 @@ dev/
 docs/                     pictures and videos used on this page
 logos/                    the logo and the four other designs it was chosen from
 .github/workflows/
-  build.yml               test-builds the app on every push to main
-  release.yml             builds the installer and publishes it when a version tag is pushed
+  build.yml               test-builds Windows and Mac on every push to main
+  release.yml             builds both downloads and publishes them when a version tag is pushed
 ```
 
 ## Credits

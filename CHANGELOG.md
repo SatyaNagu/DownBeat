@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- **A Mac version.** DownBeat now has a download for macOS 13.3 and newer: one universal file for Apple Silicon and Intel Macs. On a Mac the finished video opens in Finder.
+- **Sound exports on every system.** Macs before macOS 26 cannot encode AAC sound themselves. DownBeat now carries its own AAC encoder and uses it wherever the system has none. It is loaded only when needed.
+- **Never a silent video.** If the sound cannot be encoded at all, the export stops and says so, instead of saving a video without its song.
+- **Photos blur the same everywhere.** The soft copy behind a tall photo and the glow of Bloom relied on the canvas blurring what is drawn on it, which the Mac's browser engine cannot do. Where it cannot, DownBeat works the blur out itself, and the result matches.
+- **Photo loading is sturdier.** If the system will not resize a photo as it reads it, DownBeat resizes it by drawing.
+
 ## 0.1.0
 
 The first release.
