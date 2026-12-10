@@ -274,6 +274,11 @@ kbd {
 .print[data-new]::after {
   rotate: 90deg;
 }
+/* Behind a cover, the plus sits in the part of the print that shows. */
+.print[data-new]:not(:first-child)::before,
+.print[data-new]:not(:first-child)::after {
+  left: 10px;
+}
 .deck:hover .print,
 .deck:focus-visible .print {
   transform: translate(calc(var(--x) * -1 - var(--i) * 9px), calc(-50% - var(--i) * 1px)) rotate(calc(var(--i) * -9deg)) scale(calc(1 - var(--i) * 0.04));

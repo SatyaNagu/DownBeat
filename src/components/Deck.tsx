@@ -7,6 +7,8 @@ const NOTE_MS = 7000;
 /** How wide a print is, by the shape of its video, and how far each one shows past the one on it. In step with the styles. */
 const WIDE: Record<string, number> = { wide: 46, square: 33, tall: 24 };
 const STEP = 10;
+/** The empty print shows more of itself, enough for its plus to be read. */
+const STEP_EMPTY = 22;
 
 // A cover's picture keeps one address for as long as the picture itself is kept.
 const addresses = new WeakMap<Blob, string>();
@@ -37,7 +39,7 @@ export function Deck({ projects, current, name, onOpen }: { projects: Project[];
   shapes.forEach((shape, i) => {
     if (i === 0) return void shifts.push(0);
     const before = WIDE[shapes[i - 1]] ?? WIDE.wide;
-    shifts.push(shifts[i - 1] + Math.max(6, before - (WIDE[shape] ?? WIDE.wide) + STEP));
+    shifts.push(shifts[i - 1] + Math.max(6, before - (WIDE[shape] ?? WIDE.wide) + (prints[i] ? STEP : STEP_EMPTY)));
   });
   const room = Math.max(...shapes.map((shape, i) => (WIDE[shape] ?? WIDE.wide) + shifts[i])) + 8;
 
