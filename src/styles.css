@@ -235,7 +235,7 @@ kbd {
   box-shadow:
     0 0 0 1.5px #1b1723,
     0 3px 8px rgb(0 0 0 / 0.45);
-  transform: translate(calc(var(--i) * -10px), -50%) rotate(calc(var(--i) * -7deg)) scale(calc(1 - var(--i) * 0.07));
+  transform: translate(calc(var(--x) * -1), -50%) rotate(calc(var(--i) * -7deg)) scale(calc(1 - var(--i) * 0.07));
   transform-origin: 70% 100%;
   filter: brightness(calc(1 - var(--i) * 0.16));
   transition:
@@ -276,7 +276,7 @@ kbd {
 }
 .deck:hover .print,
 .deck:focus-visible .print {
-  transform: translate(calc(var(--i) * -19px), calc(-50% - var(--i) * 1px)) rotate(calc(var(--i) * -9deg)) scale(calc(1 - var(--i) * 0.04));
+  transform: translate(calc(var(--x) * -1 - var(--i) * 9px), calc(-50% - var(--i) * 1px)) rotate(calc(var(--i) * -9deg)) scale(calc(1 - var(--i) * 0.04));
   filter: brightness(1);
 }
 .deck:hover .print:first-child,
@@ -286,7 +286,7 @@ kbd {
 @keyframes deal {
   from {
     opacity: 0;
-    transform: translate(calc(var(--i) * -10px + 14px), -130%) rotate(16deg);
+    transform: translate(calc(var(--x) * -1 + 14px), -130%) rotate(16deg);
   }
 }
 .deck-words {
