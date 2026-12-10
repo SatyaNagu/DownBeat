@@ -3,7 +3,7 @@
 ## Not released yet
 
 - **Projects.** Every montage is kept as you make it, with its photos, its song and every setting. There is no save button. The last project is back on the stage when DownBeat opens. Everything stays on your computer.
-- **A wall of projects.** Each project is a small stage in the shape of its own video. Point at one and it plays its photos at its own tempo. The first stage is empty: it is your next project. Type over a name to change it, hold the bin to delete.
+- **A wall of projects.** Each project is a small stage in the shape of its own video. Point at one and it plays its photos at its own tempo. The first stage is empty: it is your next project. Type over a name to change it, hold the bin to delete. The way to the wall sits beside the logo: your projects as small prints lying one on another, which spread out under the pointer.
 - **Photos slide in on the beat.** Each photo is thrown in on its hit, from a different side every time, and settles. A hard hit throws it further, a drum roll only nudges it. The Slide fader sets how far, and its eye turns it off.
 - **Films for each photo.** Click a photo and its films lie under it, each one shown on that very photo: Honey, Chrome, Cinema, Haze, Disposable, Instant, Super 8, Expired, Digicam, Tape, Noir and Sepia. One click puts a film on, As shot takes it off, and one button puts it on every photo. Grain and dust move as the video plays.
 - **A grade for the whole video.** Light, Contrast, Warmth and Colour are faders on the desk, beside Slide and Bloom. Bloom can now be set, not only switched.

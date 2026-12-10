@@ -5,6 +5,7 @@ import { Player } from "./audio/player";
 import { CHANNELS, DESK_AT_FIRST, Desk, Eye, heard, type ChannelKey, type DeskState } from "./components/Desk";
 import { FilmShelf } from "./components/FilmShelf";
 import { OUT_AT_FIRST, Output, RATES, SHAPES, SIZES, frameSize, sizeName, type FrameKey, type Out } from "./components/Output";
+import { Deck } from "./components/Deck";
 import { Shelf } from "./components/Shelf";
 import { Timeline, type Fade, type TimelineHandle } from "./components/Timeline";
 import { byName, demoPhotos, loadPhoto, releasePhoto, type Photo } from "./media/photos";
@@ -955,14 +956,7 @@ export default function App() {
         DownBeat
         {/* The way to every project. It is there once there is more than this stage to go to. */}
         {projects.length > 0 && (
-          <button className="pill press" onClick={() => void showShelf()} title="Every project, and a new one">
-            <span className="pill-stack" aria-hidden="true">
-              {projects.slice(0, 3).map((p) => (
-                <i key={p.id} style={{ background: p.cover.color }} />
-              ))}
-            </span>
-            <span className="pill-name">{named}</span>
-          </button>
+          <Deck projects={projects} current={project.id} name={named} onOpen={() => void showShelf()} />
         )}
       </div>
 

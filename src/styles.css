@@ -177,6 +177,9 @@ kbd {
   font-weight: 700;
   letter-spacing: -0.02em;
   view-transition-name: brand;
+  /* Over the tiles under it, for the note that hangs from the projects. */
+  position: relative;
+  z-index: 5;
 }
 /* The name keeps time. */
 .mark {
@@ -192,62 +195,163 @@ kbd {
   filter: drop-shadow(0 0 calc(var(--kick) * 22px) rgb(255 79 123 / 0.8));
 }
 
-/* The way to every project: the colours of the last few, and the name of this one */
-.pill {
+/*
+ * The way to every project, as what it leads to: the projects themselves, as small prints lying
+ * one on another, the open one on top. Under the pointer they spread out.
+ */
+.deck {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 11px;
   min-width: 0;
-  height: 36px;
+  height: 40px;
   margin-left: auto;
-  padding: 0 14px 0 10px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.06);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  padding: 0 4px 0 0;
+  background: none;
   color: var(--text);
   font-family: var(--sans);
-  font-size: 13.5px;
-  font-weight: 650;
   letter-spacing: 0;
+  text-align: left;
   view-transition-name: pill;
 }
-.pill:hover {
-  background: rgb(255 255 255 / 0.12);
-}
-.pill-stack {
-  display: flex;
+.deck-prints {
+  position: relative;
   flex: none;
-  align-items: center;
-  padding-left: 7px;
+  width: 72px;
+  height: 40px;
 }
-/* Small stages, one behind the other */
-.pill-stack i {
-  width: 17px;
-  height: 13px;
-  margin-left: -7px;
-  border-radius: 3.5px;
-  box-shadow: 0 0 0 1.5px #241f2e;
+/* One project, in the shape of its own video */
+.print {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  width: 46px;
+  height: 28px;
+  border-radius: 5px;
+  background-color: #2b2537;
+  background-position: center;
+  background-size: cover;
+  box-shadow:
+    0 0 0 1.5px #1b1723,
+    0 3px 8px rgb(0 0 0 / 0.45);
+  transform: translate(calc(var(--i) * -10px), -50%) rotate(calc(var(--i) * -7deg)) scale(calc(1 - var(--i) * 0.07));
+  transform-origin: 70% 100%;
+  filter: brightness(calc(1 - var(--i) * 0.16));
+  transition:
+    transform 360ms cubic-bezier(0.2, 1.4, 0.4, 1),
+    filter 200ms;
+  animation: deal 560ms cubic-bezier(0.2, 1.3, 0.4, 1) backwards;
+  animation-delay: calc(120ms + (2 - var(--i)) * 80ms);
 }
-.pill-stack i:nth-child(2) {
-  opacity: 0.75;
-  scale: 0.9;
+.print[data-shape="square"] {
+  width: 33px;
+  height: 33px;
 }
-.pill-stack i:nth-child(3) {
-  opacity: 0.5;
-  scale: 0.8;
+.print[data-shape="tall"] {
+  width: 24px;
+  height: 37px;
 }
-.pill-stack i:first-child {
-  position: relative;
-  z-index: 2;
+/* The empty one: where the next project goes */
+.print[data-new] {
+  background-color: #2b2537;
+  box-shadow:
+    0 0 0 1.5px #1b1723,
+    inset 0 0 0 1px rgb(255 255 255 / 0.16);
 }
-.pill-stack i:nth-child(2) {
-  position: relative;
-  z-index: 1;
+.print[data-new]::before,
+.print[data-new]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 1.8px;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.7);
+  translate: -50% -50%;
 }
-.pill-name {
+.print[data-new]::after {
+  rotate: 90deg;
+}
+.deck:hover .print,
+.deck:focus-visible .print {
+  transform: translate(calc(var(--i) * -19px), calc(-50% - var(--i) * 1px)) rotate(calc(var(--i) * -9deg)) scale(calc(1 - var(--i) * 0.04));
+  filter: brightness(1);
+}
+.deck:hover .print:first-child,
+.deck:focus-visible .print:first-child {
+  transform: translate(0, calc(-50% - 2px)) rotate(3deg) scale(1.08);
+}
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translate(calc(var(--i) * -10px + 14px), -130%) rotate(16deg);
+  }
+}
+.deck-words {
+  display: grid;
+  min-width: 0;
+  max-width: 190px;
+  line-height: 1.15;
+}
+.deck-words b {
   overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.deck-words small {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 550;
+  transition: color 160ms;
+}
+.deck:hover .deck-words small,
+.deck:focus-visible .deck-words small {
+  color: var(--text);
+}
+/* Said once, the first time there is a project to go back to */
+.deck-note {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 12px);
+  right: 0;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: #f4f0fb;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+  color: #1b1723;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: none;
+  animation:
+    note-in 420ms cubic-bezier(0.2, 1.3, 0.4, 1) 700ms backwards,
+    note-out 500ms ease-in 6500ms forwards;
+}
+.deck-note::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: 34px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: inherit;
+  rotate: 45deg;
+}
+@keyframes note-in {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+@keyframes note-out {
+  to {
+    opacity: 0;
+  }
 }
 
 /*
