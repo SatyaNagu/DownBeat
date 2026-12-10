@@ -1993,20 +1993,6 @@ kbd {
   animation-duration: 460ms;
   animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
 }
-/*
- * The shape change moves every part of the window at once, so it gets more time, a soft start
- * and a long, gentle landing: nothing snaps off its mark or into its place.
- */
-html[data-move="shape"]::view-transition-group(*) {
-  animation-duration: 640ms;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
-/* What was there and what is coming fade through each other for the whole move, at an even pace. */
-html[data-move="shape"]::view-transition-old(*),
-html[data-move="shape"]::view-transition-new(*) {
-  animation-duration: 640ms;
-  animation-timing-function: ease-in-out;
-}
 ::view-transition-group(stage) {
   border-radius: 18px;
   overflow: clip;
