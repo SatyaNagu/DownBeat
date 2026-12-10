@@ -332,17 +332,26 @@ export default function App() {
 
   // Changing the shape rearranges the whole screen, so the browser animates the move where it can.
   /** Makes a change to the screen that moves things, so the eye can follow where they went. */
-  const morph = useCallback((change: () => void) => {
+  const moves = useRef(0);
+  const morph = useCallback((change: () => void, kind?: string) => {
     type Moving = { ready?: Promise<unknown>; finished?: Promise<unknown> };
     const doc = document as Document & { startViewTransition?: (change: () => void) => Moving };
     if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return flushSync(change);
+    // The kind of move is on the page while it lasts, for the styles that pace it.
+    const root = document.documentElement;
+    const mine = ++moves.current;
+    if (kind) root.dataset.move = kind;
+    else delete root.dataset.move;
     const moving = doc.startViewTransition(() => flushSync(change));
+    const done = () => {
+      if (moves.current === mine) delete root.dataset.move;
+    };
     // Another change mid-move cuts this one short, which is fine.
     moving.ready?.catch(() => {});
-    moving.finished?.catch(() => {});
+    moving.finished?.then(done, done);
   }, []);
   const pickFrame = (k: FrameKey) => {
-    if (k !== frame) morph(() => setFrame(k));
+    if (k !== frame) morph(() => setFrame(k), "shape");
   };
 
   // ----- Files in -----
