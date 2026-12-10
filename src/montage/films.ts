@@ -56,7 +56,7 @@ export type Film = {
 export const FILMS: Film[] = [
   { key: "honey", name: "Honey", tint: "#f2b35d", exposure: 0.06, contrast: -0.08, fade: 0.28, saturation: 0.94, temp: 0.4, highlights: [0.1, 0.05, -0.1], shadows: [0.05, 0, -0.06], grain: 0.14 },
   { key: "chrome", name: "Chrome", tint: "#e0483a", contrast: 0.42, saturation: 1.32, temp: 0.08, shadows: [-0.04, 0, 0.08], highlights: [0.05, 0.02, -0.03], vignette: 0.22 },
-  { key: "blockbuster", name: "Blockbuster", tint: "#2bb3b1", contrast: 0.24, saturation: 1.06, shadows: [-0.3, 0.1, 0.26], highlights: [0.24, 0.08, -0.22], vignette: 0.18 },
+  { key: "cinema", name: "Cinema", tint: "#2bb3b1", contrast: 0.24, saturation: 1.06, shadows: [-0.3, 0.1, 0.26], highlights: [0.24, 0.08, -0.22], vignette: 0.18 },
   { key: "haze", name: "Haze", tint: "#d9a6ff", mist: 0.85, contrast: -0.14, fade: 0.2, saturation: 1.06, temp: 0.1, highlights: [0.06, 0, 0.09] },
   { key: "disposable", name: "Disposable", tint: "#ff9a3c", exposure: 0.14, contrast: 0.34, saturation: 1.16, temp: 0.16, shadows: [-0.08, 0.12, -0.03], highlights: [0.12, 0.06, -0.08], vignette: 0.6, grain: 0.42, stamp: true },
   { key: "instant", name: "Instant", tint: "#bfe3d0", fade: 0.55, contrast: -0.2, saturation: 0.84, temp: 0.1, shadows: [-0.05, 0.05, 0.14], highlights: [0.1, 0.08, -0.03], vignette: 0.32, grain: 0.2 },
@@ -65,7 +65,7 @@ export const FILMS: Film[] = [
   { key: "digicam", name: "Digicam", tint: "#6fb7ff", exposure: 0.2, contrast: 0.16, saturation: 1.1, temp: -0.14, highlights: [0, 0.02, 0.07], soften: 0.35, grain: 0.1, stamp: true },
   { key: "tape", name: "Tape", tint: "#7a6cff", contrast: -0.1, fade: 0.22, saturation: 0.8, shadows: [0, -0.02, 0.12], shift: 0.0045, lines: 0.6, soften: 0.5, grain: 0.34 },
   { key: "noir", name: "Noir", tint: "#d8d8e0", saturation: 0, contrast: 0.55, vignette: 0.5, grain: 0.4 },
-  { key: "sepia", name: "Sepia", tint: "#b08a5a", saturation: 0, contrast: 0.1, fade: 0.32, shadows: [0.1, 0.03, -0.09], highlights: [0.14, 0.08, -0.12], vignette: 0.8, grain: 0.6, dust: 0.6 },
+  { key: "sepia", name: "Sepia", tint: "#b08a5a", saturation: 0, contrast: 0.1, fade: 0.32, shadows: [0.2, 0.04, -0.2], highlights: [0.3, 0.12, -0.3], vignette: 0.8, grain: 0.6, dust: 0.6 },
 ];
 
 const byKey = new Map(FILMS.map((f) => [f.key, f]));
@@ -126,7 +126,7 @@ function recipe(film: Film | null, grade: Grade) {
       A[c][v] = x * 255;
 
       let y = v / 255;
-      y += sh[c] * (1 - y) * (1 - y) * 0.3 + hi[c] * y * y * 0.3;
+      y += sh[c] * (1 - y) * (1 - y) * 0.42 + hi[c] * y * (2 - y) * 0.3;
       y = Math.pow(clamp01(y), gamma);
       y = curve(y, grade.contrast);
       y *= warm[c];

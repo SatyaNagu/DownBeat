@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { Analysis } from "../audio/analyze";
 import type { Photo } from "../media/photos";
+import { filmOf } from "../montage/films";
 import { minLength, segmentAt, type Length, type Plan } from "../montage/plan";
 
 export type TimelineHandle = {
@@ -31,6 +32,8 @@ type Props = {
   onSwap(a: number, b: number): void;
   onRemove(photo: number): void;
   onSelect(photo: number | null): void;
+  /** The films of the picked photo. While a photo is picked they lie under the photos, where the song usually is. */
+  films?: React.ReactNode;
   onAddPhotos(): void;
   onAddSong(): void;
   hints: React.ReactNode;
@@ -358,8 +361,10 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
   const filled = hasPhotos ? Math.min(1, photoCount / Math.max(needed, photoCount)) : 0;
   const used = hasPhotos ? Math.min(1, needed / Math.max(needed, photoCount)) : 0;
 
+  const picked = selected === null ? null : (plan.segs.find((s) => s.photo === selected) ?? null);
+
   return (
-    <div className="timeline" data-ghost={!hasSong || undefined}>
+    <div className="timeline" data-ghost={!hasSong || undefined} data-films={props.films ? "" : undefined}>
       {/* Photos */}
       <div className="lane-head" data-lane="photos">
         <div className="lane-text">
@@ -409,6 +414,8 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
                 onPointerCancel={stripUp}
               >
                 <i style={{ backgroundImage: `url(${photo?.thumb})` }} />
+                {/* A photo on a film carries the film's colour along its foot */}
+                {filmOf(photo?.film) && <b className="strip-film" data-off={photo.filmOn === false || undefined} style={{ background: filmOf(photo.film)!.tint, color: filmOf(photo.film)!.tint }} />}
               </div>
             );
           })}
@@ -492,6 +499,13 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(prop
           <div className="grip" data-end="b" onPointerDown={(e) => winDown(e, "b")} onPointerMove={winMove} onPointerUp={winUp} onPointerCancel={winUp} />
         </div>
       </div>
+
+      {props.films && (
+        // The shelf points up at the photo it belongs to.
+        <div className="under" style={{ "--c": picked ? ((picked.start + picked.end) / 2 - t0) / span : 0.5 } as React.CSSProperties}>
+          {props.films}
+        </div>
+      )}
 
       <div className="foot">
         <div className="lengths" role="radiogroup" aria-label="How long the video runs">

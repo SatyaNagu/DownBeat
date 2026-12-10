@@ -3,11 +3,12 @@ import { flushSync } from "react-dom";
 import { demoAnalysis, type Analysis } from "./audio/analyze";
 import { Player } from "./audio/player";
 import { CHANNELS, DESK_AT_FIRST, Desk, heard, type ChannelKey, type DeskState } from "./components/Desk";
+import { FilmShelf } from "./components/FilmShelf";
 import { Timeline, type Fade, type TimelineHandle } from "./components/Timeline";
 import { byName, demoPhotos, loadPhoto, releasePhoto, type Photo } from "./media/photos";
 import { exportMontage } from "./montage/export";
 import { buildPlan, paceLabel, resolveRange, roomFor, type Length, type Pace } from "./montage/plan";
-import type { Grade } from "./montage/films";
+import { filmOf, type Grade } from "./montage/films";
 import { segmentAt } from "./montage/plan";
 import { drawFrame, type Look } from "./montage/render";
 import { needsBaking, shotOf } from "./montage/shots";
@@ -158,6 +159,8 @@ export default function App() {
     wipe: null as { from: Scene; since: number } | null,
     /** A cut being played once more while paused, so a change to how photos arrive can be seen. */
     again: null as { at: number; since: number } | null,
+    /** The photo being worked on, by its place in the list. */
+    picked: null as number | null,
   });
   live.current.plan = plan;
   live.current.scene = scene;
@@ -199,11 +202,17 @@ export default function App() {
         // A moment of the photo before, then the cut.
         else t = Math.min(L.t1 - 0.001, Math.max(L.t0, L.again.at - 0.14 + dt));
       }
+      // A photo being worked on is shown arrived and still, not halfway through its entrance.
+      let seen = t;
+      if (L.picked !== null && !L.again && L.renderT === null) {
+        const seg = segmentAt(L.plan, t);
+        if (seg.photo === L.picked) seen = Math.max(t, Math.min(seg.end - 0.02, seg.start + 0.9));
+      }
       const cv = canvasRef.current;
       let color = "#b4a5ff";
       if (cv && cv.width > 1) {
         const g = cv.getContext("2d")!;
-        const draw = (sc: Scene) => drawFrame(g, cv.width, cv.height, t, L.plan, (i) => shotOf(sc.shots[i] ?? sc.shots[0], sc.grade, sc.plain), sc.look);
+        const draw = (sc: Scene) => drawFrame(g, cv.width, cv.height, seen, L.plan, (i) => shotOf(sc.shots[i] ?? sc.shots[0], sc.grade, sc.plain), sc.look);
         let info: ReturnType<typeof draw>;
         const wipe = L.wipe;
         const swept = wipe ? (now - wipe.since) / WIPE_MS : 1;
@@ -440,6 +449,44 @@ export default function App() {
     setDesk((d) => ({ ...d, [key]: { ...d[key], on: !d[key].on } }));
   };
 
+  // ----- Films: one photo at a time, or all of them -----
+  /** The change about to be made sweeps across the stage, from the video as it is now. */
+  const sweep = () => void (live.current.wipe = { from: live.current.scene, since: performance.now() });
+  const setFilm = (i: number, film: string | null) => {
+    if ((photos[i]?.film ?? null) === film && photos[i]?.filmOn !== false) return;
+    sweep();
+    setPhotos((prev) => prev.map((p, k) => (k === i ? { ...p, film, filmOn: true } : p)));
+  };
+  const filmEye = (i: number) => {
+    const p = photos[i];
+    const film = filmOf(p?.film);
+    if (!film) return;
+    sweep();
+    tell(`${film.name} ${p.filmOn === false ? "on" : "off"}`);
+    setPhotos((prev) => prev.map((q, k) => (k === i ? { ...q, filmOn: q.filmOn === false } : q)));
+  };
+  const filmAll = (film: string | null) => {
+    sweep();
+    tell(film ? `${filmOf(film)?.name} on every photo` : "Every photo as shot");
+    setPhotos((prev) => prev.map((p) => ({ ...p, film, filmOn: true })));
+  };
+  /** A photo is picked to be worked on, so the video stops on it. */
+  const pick = (i: number | null) => {
+    if (i !== null && player.current.playing) {
+      player.current.pause();
+      setPlaying(false);
+    }
+    setSelected(i);
+  };
+  /** The picked photo's neighbour, with the playhead brought to it. */
+  const step = (by: number) => {
+    if (selected === null || !photos.length) return;
+    const to = (selected + by + photos.length) % photos.length;
+    const seg = plan.segs.find((s) => s.photo === to);
+    if (seg) player.current.seek(seg.start);
+    pick(to);
+  };
+
   // The window was dragged: sliding it keeps the length rule, pulling an end makes the length yours.
   const moveRange = (a: number, b: number, how: "move" | "a" | "b") => {
     setStart(a);
@@ -538,11 +585,14 @@ export default function App() {
         if (photos.length > 1) shuffle();
       } else if ((e.key === "x" || e.key === "X" || e.key === "Delete" || e.key === "Backspace") && selected !== null) {
         remove(selected);
+      } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && selected !== null && !(e.target instanceof HTMLElement && e.target.closest('[role="slider"], [role="switch"]'))) {
+        e.preventDefault();
+        step(e.key === "ArrowLeft" ? -1 : 1);
       } else if (e.key === "Escape") setSelected(null);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [toggle, shuffle, remove, photos.length, selected]);
+  });
 
   // A door for tests: load files and render without the file picker or a download, and hold the
   // screen at a chosen moment of the song (`at`) so pictures of it can be taken frame by frame.
@@ -570,9 +620,13 @@ export default function App() {
     line = `Found the beat at ${Math.round(song.analysis.bpm)} BPM. Add the photos to cut to it.`;
   }
 
+  // The photo being worked on: its films lie along the bottom of the stage while the video is still.
+  const picked = selected !== null && !playing && rendering === null ? (photos[selected] ?? null) : null;
+  live.current.picked = picked ? selected : null;
+
   const hints = (
     <span className="keys">
-      {photos.length > 0 && <span className="keys-long">Drag a photo onto another to swap, or up and out to remove</span>}
+      {photos.length > 0 && selected === null && <span className="keys-long">Click a photo for its films. Drag it onto another to swap, or up and out to remove</span>}
       {song && (
         <span>
           <kbd>Space</kbd> {playing ? "Pause" : "Play"}
@@ -584,9 +638,15 @@ export default function App() {
         </span>
       )}
       {selected !== null && (
-        <span>
-          <kbd>X</kbd> Remove photo
-        </span>
+        <>
+          <span>
+            <kbd>←</kbd>
+            <kbd>→</kbd> Next photo
+          </span>
+          <span>
+            <kbd>X</kbd> Remove photo
+          </span>
+        </>
       )}
     </span>
   );
@@ -724,7 +784,20 @@ export default function App() {
         onFade={setFade}
         onSwap={swap}
         onRemove={remove}
-        onSelect={setSelected}
+        onSelect={pick}
+        films={
+          picked && (
+            <FilmShelf
+              photo={picked}
+              index={selected!}
+              count={photos.length}
+              others={photos.some((p, k) => k !== selected && !!filmOf(p.film))}
+              onPick={(film) => setFilm(selected!, film)}
+              onEye={() => filmEye(selected!)}
+              onAll={filmAll}
+            />
+          )
+        }
         onAddPhotos={() => photoPick.current?.click()}
         onAddSong={() => songPick.current?.click()}
         hints={hints}
