@@ -1,0 +1,92 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds the Windows installer from source and
+# publishes it as a GitHub Release.
+on:
+  push:
+    tags:
+      - "v*"
+  # Run it by hand for an existing tag, for example when the build could not
+  # get a machine the first time. The installer is added to the same release.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build, such as v0.1.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  create:
+    name: Create the release
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+    steps:
+      - name: Create the release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          VERSION="${TAG#v}"
+          BASE="https://github.com/$REPO/releases/download/$TAG"
+          cat > notes.md <<EOF
+          Drop photos and a song, get a video cut to the beat. DownBeat finds the beat itself and runs entirely on your computer.
+
+          | Platform | Download | Works on |
+          | --- | --- | --- |
+          | **Windows** | [DownBeat_${VERSION}_x64_en-US.msi]($BASE/DownBeat_${VERSION}_x64_en-US.msi) | Windows 10 and 11, 64-bit |
+
+          **Installing:** run the installer. It is not code-signed, so Windows may show a "Windows protected your PC" notice: choose **More info**, then **Run anyway**. Windows then asks for permission to install: choose **Yes**.
+
+          **What changed:** see the [changelog](https://github.com/$REPO/blob/main/CHANGELOG.md).
+
+          **How to use it:** see the [README](https://github.com/$REPO#readme) for the user guide, pictures and a demo.
+          EOF
+          # A release that already exists is reused, so a re-run only adds what is
+          # missing and brings the notes up to date.
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$REPO" --notes-file notes.md
+          else
+            gh release create "$TAG" --repo "$REPO" --title "DownBeat $TAG" --notes-file notes.md
+          fi
+          echo "id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build for Windows
+    needs: create
+    runs-on: windows-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the app and attach it to the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          releaseId: ${{ needs.create.outputs.release_id }}

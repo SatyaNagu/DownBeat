@@ -434,9 +434,13 @@ export default function App() {
     return () => window.removeEventListener("keydown", key);
   }, [toggle, shuffle, remove, photos.length, selected]);
 
-  // A door for tests: load files and render without the file picker or a download.
+  // A door for tests: load files and render without the file picker or a download, and hold the
+  // screen at a chosen moment of the song (`at`) so pictures of it can be taken frame by frame.
   useEffect(() => {
-    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__downbeat = { ingest, render, song, plan, look, photos, player: player.current };
+    if (import.meta.env.DEV) {
+      const at = (t: number | null) => void (live.current.renderT = t);
+      (window as unknown as Record<string, unknown>).__downbeat = { ingest, render, song, plan, look, photos, player: player.current, at };
+    }
   }, [ingest, render, song, plan, look, photos]);
 
   // ----- What the stage says while something is still missing -----

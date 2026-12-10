@@ -1,0 +1,62 @@
+name: Build check
+
+# Every push that touches the app is built for Windows, without publishing
+# anything, so a broken build is caught before a release is tagged.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - ".github/workflows/**"
+
+# A newer push replaces a check that is still running.
+concurrency:
+  group: build-check
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build for Windows
+    runs-on: windows-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the app
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run tauri build 2>&1 | tee build.log
+
+      - name: Show why the build failed
+        if: failure()
+        shell: bash
+        run: |
+          # One annotation holding the end of the log, with colour codes removed.
+          strip() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' | tr -d '\r'; }
+          join() { awk 'BEGIN { ORS = "%0A" } { gsub(/%/, "%25"); print }'; }
+          echo "::error title=Errors in the log::$(strip < build.log | grep -n -i -E 'error|failed|panicked|cannot|not found' | tail -n 30 | join)"
+          echo "::error title=End of the log::$(strip < build.log | tail -n 45 | join)"
