@@ -2,11 +2,20 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom";
 import { demoAnalysis, type Analysis } from "./audio/analyze";
 import { Player } from "./audio/player";
+import { CHANNELS, DESK_AT_FIRST, Desk, heard, type ChannelKey, type DeskState } from "./components/Desk";
 import { Timeline, type Fade, type TimelineHandle } from "./components/Timeline";
 import { byName, demoPhotos, loadPhoto, releasePhoto, type Photo } from "./media/photos";
 import { exportMontage } from "./montage/export";
 import { buildPlan, paceLabel, resolveRange, roomFor, type Length, type Pace } from "./montage/plan";
+import type { Grade } from "./montage/films";
+import { segmentAt } from "./montage/plan";
 import { drawFrame, type Look } from "./montage/render";
+import { needsBaking, shotOf } from "./montage/shots";
+
+/** Everything the stage needs to draw the video one way: with an edit, or without it. */
+type Scene = { look: Look; grade: Grade; shots: Photo[]; plain: boolean };
+/** How long an edit takes to sweep across the stage when its eye is pressed. */
+const WIPE_MS = 620;
 
 type Song = { name: string; buffer: AudioBuffer; analysis: Analysis };
 type FrameKey = "wide" | "square" | "tall";
@@ -30,14 +39,26 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // The choices worth keeping between visits. Photos and the song are not kept: they stay in memory only.
-type Saved = { pace: Pace; frame: FrameKey; fade: Fade; bloom: boolean; length: Length };
+type Saved = { pace: Pace; frame: FrameKey; fade: Fade; desk: DeskState; length: Length };
 const KEY = "downbeat:v1";
-function saved(): Partial<Saved> {
+function saved(): Partial<Saved> & { bloom?: boolean } {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>;
+    return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved> & { bloom?: boolean };
   } catch {
     return {};
   }
+}
+
+/** The desk as it was saved. Anything missing, or saved before the desk existed, starts where a new one does. */
+function deskFrom(was: Partial<Saved> & { bloom?: boolean }): DeskState {
+  const desk = structuredClone(DESK_AT_FIRST);
+  for (const { key } of CHANNELS) {
+    const c = was.desk?.[key];
+    if (c && typeof c.v === "number") desk[key] = { on: c.on !== false, v: Math.min(1, Math.max(-1, c.v)) };
+  }
+  // Bloom used to be a switch.
+  if (!was.desk && was.bloom === false) desk.bloom.on = false;
+  return desk;
 }
 
 function findBeat(buffer: AudioBuffer): Promise<Analysis> {
@@ -81,7 +102,9 @@ export default function App() {
   const [pace, setPace] = useState<Pace>(initial.pace === "free" ? "free" : "beat");
   const [frame, setFrame] = useState<FrameKey>(initial.frame ?? "wide");
   const [fade, setFade] = useState<Fade>(initial.fade ?? { on: true, secs: 1 });
-  const [bloom, setBloom] = useState(initial.bloom ?? true);
+  const [desk, setDesk] = useState<DeskState>(() => deskFrom(initial));
+  // What the last press changed, said on the stage for a moment.
+  const [said, setSaid] = useState<{ text: string; n: number } | null>(null);
   // Where in the song the montage starts, and how long it runs.
   const [start, setStart] = useState(0);
   const [length, setLength] = useState<Length>(initial.length && initial.length.kind !== "custom" ? initial.length : { kind: "fit" });
@@ -103,7 +126,15 @@ export default function App() {
     [song, analysis, pace, shots.length, start, length],
   );
   const plan = useMemo(() => buildPlan(analysis, t0, t1, pace, shots.length), [analysis, t0, t1, pace, shots.length]);
-  const look: Look = useMemo(() => ({ fade: song && fade.on ? Math.min(fade.secs, t1 - t0) : 0, bloom }), [song, fade, bloom, t0, t1]);
+  const look: Look = useMemo(
+    () => ({ fade: song && fade.on ? Math.min(fade.secs, t1 - t0) : 0, bloom: heard(desk.bloom), slide: heard(desk.slide) }),
+    [song, fade, desk.bloom, desk.slide, t0, t1],
+  );
+  const grade: Grade = useMemo(
+    () => ({ light: heard(desk.light), contrast: heard(desk.contrast), warmth: heard(desk.warmth), colour: heard(desk.colour) }),
+    [desk.light, desk.contrast, desk.warmth, desk.colour],
+  );
+  const scene: Scene = useMemo(() => ({ look, grade, shots, plain: false }), [look, grade, shots]);
   const ready = !!song && photos.length > 0;
 
   const appRef = useRef<HTMLDivElement>(null);
@@ -116,17 +147,27 @@ export default function App() {
   const photoPick = useRef<HTMLInputElement>(null);
   const songPick = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const live = useRef({ plan, shots, look, t0, t1, song: !!song, renderT: null as number | null });
+  const live = useRef({
+    plan,
+    scene,
+    t0,
+    t1,
+    song: !!song,
+    renderT: null as number | null,
+    /** The video as it was before the last press of an eye, while the change sweeps across. */
+    wipe: null as { from: Scene; since: number } | null,
+    /** A cut being played once more while paused, so a change to how photos arrive can be seen. */
+    again: null as { at: number; since: number } | null,
+  });
   live.current.plan = plan;
-  live.current.shots = shots;
-  live.current.look = look;
+  live.current.scene = scene;
   live.current.t0 = t0;
   live.current.t1 = t1;
   live.current.song = !!song;
 
   useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify({ pace, frame, fade, bloom, length } satisfies Saved));
-  }, [pace, frame, fade, bloom, length]);
+    localStorage.setItem(KEY, JSON.stringify({ pace, frame, fade, desk, length } satisfies Saved));
+  }, [pace, frame, fade, desk, length]);
 
   // ----- Clock -----
   useEffect(() => {
@@ -150,12 +191,49 @@ export default function App() {
     let room: CanvasRenderingContext2D | null = null;
     const tick = () => {
       const L = live.current;
-      const t = L.renderT ?? player.current.tick();
+      const now = performance.now();
+      let t = L.renderT ?? player.current.tick();
+      if (L.again && L.renderT === null) {
+        const dt = (now - L.again.since) / 1000;
+        if (dt > 1.25 || player.current.playing) L.again = null;
+        // A moment of the photo before, then the cut.
+        else t = Math.min(L.t1 - 0.001, Math.max(L.t0, L.again.at - 0.14 + dt));
+      }
       const cv = canvasRef.current;
       let color = "#b4a5ff";
       if (cv && cv.width > 1) {
-        const info = drawFrame(cv.getContext("2d")!, cv.width, cv.height, t, L.plan, (i) => L.shots[i] ?? L.shots[0], L.look);
-        color = (L.shots[info.seg.photo] ?? L.shots[0]).color;
+        const g = cv.getContext("2d")!;
+        const draw = (sc: Scene) => drawFrame(g, cv.width, cv.height, t, L.plan, (i) => shotOf(sc.shots[i] ?? sc.shots[0], sc.grade, sc.plain), sc.look);
+        let info: ReturnType<typeof draw>;
+        const wipe = L.wipe;
+        const swept = wipe ? (now - wipe.since) / WIPE_MS : 1;
+        if (wipe && swept < 1) {
+          // The video as it was, and over it, from the left, the video as it is now. A bright line marks where one meets the other.
+          draw(wipe.from);
+          const x = Math.round((1 - Math.pow(1 - swept, 3)) * cv.width);
+          g.save();
+          g.beginPath();
+          g.rect(0, 0, x, cv.height);
+          g.clip();
+          info = draw(L.scene);
+          g.restore();
+          g.setTransform(1, 0, 0, 1, 0, 0);
+          const line = Math.max(2, Math.round(cv.height / 260));
+          g.fillStyle = "rgba(255, 255, 255, 0.92)";
+          g.shadowColor = "rgba(255, 255, 255, 0.8)";
+          g.shadowBlur = line * 5;
+          g.fillRect(x - line / 2, 0, line, cv.height);
+          g.shadowBlur = 0;
+          g.shadowColor = "transparent";
+        } else {
+          L.wipe = null;
+          info = draw(L.scene);
+          // The photo after this one is baked now, so its cut lands on time.
+          const next = L.plan.segs[info.seg.n + 1];
+          const coming = next && L.scene.shots[next.photo];
+          if (coming && needsBaking(coming, L.scene.grade)) shotOf(coming, L.scene.grade);
+        }
+        color = (L.scene.shots[info.seg.photo] ?? L.scene.shots[0]).color;
         const el = appRef.current;
         if (el) {
           el.style.setProperty("--kick", info.kick.toFixed(3));
@@ -331,6 +409,37 @@ export default function App() {
     });
   }, []);
 
+  // ----- The desk -----
+  const tell = useCallback((text: string) => setSaid((s) => ({ text, n: (s?.n ?? 0) + 1 })), []);
+  useEffect(() => {
+    if (!said) return;
+    const id = window.setTimeout(() => setSaid(null), 1500);
+    return () => window.clearTimeout(id);
+  }, [said]);
+
+  /** While paused, plays the cut nearest the playhead once, so a change to how photos arrive shows. */
+  const showCut = useCallback(() => {
+    const L = live.current;
+    if (!L.song || player.current.playing || L.again || L.plan.segs.length < 2) return;
+    const on = segmentAt(L.plan, player.current.tick());
+    L.again = { at: L.plan.segs[Math.max(1, on.n)].start, since: performance.now() };
+  }, []);
+
+  const moveFader = (key: ChannelKey, v: number) => {
+    setDesk((d) => (d[key].on && d[key].v === v ? d : { ...d, [key]: { on: true, v } }));
+    if (key === "slide") showCut();
+  };
+  const pressEye = (key: ChannelKey) => {
+    const name = CHANNELS.find((c) => c.key === key)!.name;
+    // Sliding only shows on a cut, so its cut is played; every other edit sweeps across the picture.
+    if (key === "slide") {
+      live.current.again = null;
+      window.setTimeout(showCut, 0);
+    } else live.current.wipe = { from: live.current.scene, since: performance.now() };
+    tell(`${name} ${desk[key].on ? "off" : "on"}`);
+    setDesk((d) => ({ ...d, [key]: { ...d[key], on: !d[key].on } }));
+  };
+
   // The window was dragged: sliding it keeps the length rule, pulling an end makes the length yours.
   const moveRange = (a: number, b: number, how: "move" | "a" | "b") => {
     setStart(a);
@@ -366,6 +475,7 @@ export default function App() {
       return await exportMontage({
         plan,
         look,
+        grade,
         photos,
         audio: song.buffer,
         width: w,
@@ -381,7 +491,7 @@ export default function App() {
       abortRef.current = null;
       setRendering(null);
     }
-  }, [song, photos, frame, plan, look]);
+  }, [song, photos, frame, plan, look, grade]);
 
   const exportVideo = async () => {
     if (rendering !== null) {
@@ -439,9 +549,9 @@ export default function App() {
   useEffect(() => {
     if (import.meta.env.DEV) {
       const at = (t: number | null) => void (live.current.renderT = t);
-      (window as unknown as Record<string, unknown>).__downbeat = { ingest, render, song, plan, look, photos, player: player.current, at };
+      (window as unknown as Record<string, unknown>).__downbeat = { ingest, render, song, plan, look, photos, player: player.current, at, desk, setDesk };
     }
-  }, [ingest, render, song, plan, look, photos]);
+  }, [ingest, render, song, plan, look, photos, desk]);
 
   // ----- What the stage says while something is still missing -----
   let title = "";
@@ -518,6 +628,11 @@ export default function App() {
         <div className="stage" style={{ width: box.w, height: box.h }}>
           <div className="glow" />
           <canvas ref={canvasRef} width={Math.max(1, Math.round(box.w * scale))} height={Math.max(1, Math.round(box.h * scale))} />
+          {said && (
+            <div className="said" key={said.n} role="status">
+              {said.text}
+            </div>
+          )}
           {title && (
             <div className="card" data-busy={listening || undefined}>
               <h1>{title}</h1>
@@ -563,39 +678,30 @@ export default function App() {
         <span className="pace-label tile-note">{paceLabel(pace)}</span>
       </section>
 
-      <section className="tile look">
-        <div className="frames" role="radiogroup" aria-label="Video shape">
-          {(Object.keys(FRAMES) as FrameKey[]).map((k) => (
-            <button key={k} role="radio" aria-checked={frame === k} aria-label={FRAMES[k].name} title={FRAMES[k].name} className="frame-opt press" onClick={() => pickFrame(k)}>
-              <i style={{ width: FRAMES[k].gw, height: FRAMES[k].gh }} />
-            </button>
-          ))}
-        </div>
-        <button
-          className="bloom press"
-          role="switch"
-          aria-checked={bloom}
-          aria-label="Bloom"
-          title="The bright parts of each photo glow in their own colours, harder on the beat"
-          onClick={() => setBloom((b) => !b)}
-        >
-          <span className="bloom-lamp" />
-          Bloom
-          <span className="bloom-track" />
-        </button>
-      </section>
+      <Desk desk={desk} onMove={moveFader} onEye={pressEye} />
 
-      <button
-        className="export press"
-        data-busy={rendering !== null || undefined}
-        disabled={!ready}
-        onClick={exportVideo}
-        style={{ "--done": rendering ?? 0 } as React.CSSProperties}
-      >
-        <span className="export-fill" />
-        <span className="export-text">{rendering !== null ? `Rendering ${Math.round(rendering * 100)}%` : "Export video"}</span>
-        <small>{exportNote}</small>
-      </button>
+      <section className="tile output">
+        <div className="out-in">
+          <div className="frames" role="radiogroup" aria-label="Video shape">
+            {(Object.keys(FRAMES) as FrameKey[]).map((k) => (
+              <button key={k} role="radio" aria-checked={frame === k} aria-label={FRAMES[k].name} title={FRAMES[k].name} className="frame-opt press" onClick={() => pickFrame(k)}>
+                <i style={{ width: FRAMES[k].gw, height: FRAMES[k].gh }} />
+              </button>
+            ))}
+          </div>
+          <button
+            className="export press"
+            data-busy={rendering !== null || undefined}
+            disabled={!ready}
+            onClick={exportVideo}
+            style={{ "--done": rendering ?? 0 } as React.CSSProperties}
+          >
+            <span className="export-fill" />
+            <span className="export-text">{rendering !== null ? `Rendering ${Math.round(rendering * 100)}%` : "Export video"}</span>
+            <small>{exportNote}</small>
+          </button>
+        </div>
+      </section>
 
       <Timeline
         ref={timelineRef}

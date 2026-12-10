@@ -14,6 +14,10 @@ export type Photo = {
   thumb: string;
   /** The photo's own colour, lifted so it can light the interface. */
   color: string;
+  /** The film this photo is on, by its key. Missing for a photo as it was shot. */
+  film?: string | null;
+  /** False while the photo's film is switched off: the film is kept, and not shown. */
+  filmOn?: boolean;
 };
 
 const PREVIEW_SIDE = 1024;
@@ -94,7 +98,7 @@ function blurByHand(g: CanvasRenderingContext2D, w: number, h: number, sigma: nu
   g.putImageData(image, 0, 0);
 }
 
-function backdrop(src: Drawable) {
+export function backdrop(src: Drawable) {
   const { w, h } = fit(src.width, src.height, 72);
   const c = canvas(w, h);
   const g = c.getContext("2d", { willReadFrequently: true })!;
@@ -110,7 +114,7 @@ function backdrop(src: Drawable) {
  * they are, dark ones drop out, and the result is blurred wide. Its colours are the
  * photo's own, so a sunset blooms orange and a neon sign blooms pink.
  */
-function bloomOf(src: Drawable) {
+export function bloomOf(src: Drawable) {
   const { w, h } = fit(src.width, src.height, 112);
   const lit = canvas(w, h);
   const g = lit.getContext("2d", { willReadFrequently: true })!;

@@ -88,9 +88,11 @@ kbd {
 /* ---------- The one screen ---------- */
 /*
  * Three things on it: the stage, a rail of tiles, and the timeline as a dock. Where
- * they sit depends on the video's shape. A wide or square video gets the stage on
- * top with the rail beside it; a tall one stands at the left, full height, with
- * everything else to its right. On a narrow window they stack.
+ * they sit depends on the video's shape and on the window. A wide or square video gets
+ * the stage on top with the rail beside it: one column of tiles in a tall window, two
+ * in a shorter one, so the stage never gives up height to the controls. A tall video
+ * stands at the left, full height, with everything else to its right. On a narrow
+ * window they stack.
  */
 .app {
   position: relative;
@@ -102,23 +104,25 @@ kbd {
     "stage brand"
     "stage now"
     "stage pace"
-    "stage look"
-    "stage export"
+    "stage desk"
+    "stage out"
     "dock  dock";
   gap: 10px 16px;
   height: 100dvh;
-  min-height: 728px;
+  min-height: 700px;
   padding: 18px 20px;
   transition: --glow 320ms ease;
   overflow: hidden;
 }
 .app[data-shape="tall"] {
-  grid-template-columns: min(40vw, calc((100dvh - 36px) * 0.5625)) repeat(3, minmax(0, 1fr));
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: min(40vw, calc((100dvh - 36px) * 0.5625)) minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
   grid-template-areas:
-    "stage brand brand export"
-    "stage now   pace  look"
-    "stage dock  dock  dock";
+    "stage brand brand"
+    "stage now   desk"
+    "stage pace  desk"
+    "stage out   out"
+    "stage dock  dock";
 }
 
 /* The room: lit by the photo on screen. A tiny copy of it, stretched across the window and blurred to pure light. */
@@ -154,6 +158,10 @@ kbd {
 .tile {
   min-width: 0;
   padding: 14px;
+}
+.pace-tile,
+.output {
+  container-type: inline-size;
 }
 
 .brand {
@@ -223,6 +231,36 @@ kbd {
 .app[data-empty] .stage canvas {
   opacity: 0.6;
   filter: saturate(0.9);
+}
+
+/* What the last press changed, said on the picture for a moment */
+.said {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  left: 14px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: rgb(18 15 24 / 0.72);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  font-size: 13.5px;
+  font-weight: 650;
+  pointer-events: none;
+  animation: said 1500ms ease both;
+}
+@keyframes said {
+  0% {
+    opacity: 0;
+    translate: -8px 0;
+  }
+  12%,
+  78% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 /* What is still missing, set like a title card on the picture */
@@ -436,6 +474,16 @@ kbd {
 .pace-glyph[data-even] i[data-on] {
   height: 11px;
 }
+@container (max-width: 250px) {
+  .pace-opt {
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12.5px;
+  }
+  .pace-label {
+    display: none;
+  }
+}
 .tile-note {
   display: block;
   margin: 9px 2px 0;
@@ -446,13 +494,173 @@ kbd {
   white-space: nowrap;
 }
 
-/* Look: the video's shape, chosen by picking the shape itself, and bloom */
-.look {
+/*
+ * The desk: the look of the video, mixed the way sound is. A fader for each edit, and under
+ * each an eye that takes the edit away and brings it back.
+ */
+.desk {
+  display: grid;
+  grid-area: desk;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 14px 8px 8px;
+  view-transition-name: desk;
+}
+.chan {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(52px, 1fr) auto auto;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* A hairline between how the photos move and glow, and the grade */
+.chan[data-gap]::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 34px;
+  left: -1px;
+  width: 1px;
+  background: rgb(255 255 255 / 0.1);
+}
+.fader {
+  --fill: var(--glow);
+  position: relative;
+  width: 26px;
+  height: 100%;
+  min-height: 52px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.07);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  cursor: ns-resize;
+  touch-action: none;
+  transition: background-color 150ms ease;
+}
+.fader:hover {
+  background: rgb(255 255 255 / 0.11);
+}
+.fader-fill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(5px + var(--at) * (100% - 10px));
+  border-radius: 9px;
+  background: var(--fill);
+  opacity: 0.78;
+  transition: opacity 180ms ease;
+}
+/* A fader that bends both ways fills from its middle, and the middle is marked */
+.chan[data-kind="bend"] .fader::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  left: 5px;
+  height: 1px;
+  background: rgb(255 255 255 / 0.28);
+}
+.chan[data-kind="bend"] .fader-fill {
+  bottom: calc(5px + min(var(--at), 0.5) * (100% - 10px));
+  height: calc(max(var(--v), var(--v) * -1) * (50% - 5px));
+  border-radius: 5px;
+}
+.fader-cap {
+  position: absolute;
+  right: -4px;
+  bottom: calc(2px + var(--at) * (100% - 10px));
+  left: -4px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--text);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.55);
+  transition: scale 140ms var(--ease-out-strong);
+}
+.fader:active .fader-cap {
+  scale: 1.12 1.3;
+}
+/* Each fader's fill says what it does: light is white, warm is amber and cool is blue, colour is rose */
+.chan[data-key="bloom"] .fader-fill {
+  box-shadow: 0 0 calc(4px + var(--kick) * 14px) color-mix(in srgb, var(--glow) 80%, transparent);
+}
+.chan[data-key="light"] .fader {
+  --fill: #fff;
+}
+.chan[data-key="light"][data-neg] .fader {
+  --fill: #57506b;
+}
+.chan[data-key="contrast"] .fader {
+  --fill: linear-gradient(180deg, #fff 0 50%, #0b0910 50% 100%);
+}
+.chan[data-key="contrast"][data-neg] .fader {
+  --fill: #8a8198;
+}
+.chan[data-key="warmth"] .fader {
+  --fill: var(--amber);
+}
+.chan[data-key="warmth"][data-neg] .fader {
+  --fill: #5aa9ff;
+}
+.chan[data-key="colour"] .fader {
+  --fill: linear-gradient(180deg, #ff4f7b, #ffa24a);
+}
+.chan[data-key="colour"][data-neg] .fader {
+  --fill: #8a8198;
+}
+.chan-name {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.chan-eye {
+  display: grid;
+  width: 100%;
+  max-width: 40px;
+  height: 26px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text);
+}
+.chan-eye:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+.chan-eye:disabled {
+  visibility: hidden;
+}
+.eye path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.eye-iris {
+  fill: var(--glow);
+}
+/* Eye shut: the fader keeps its place, and goes quiet */
+.chan[data-off] .fader-fill {
+  opacity: 0.2;
+}
+.chan[data-off] .fader-cap {
+  background: #8177a0;
+}
+.chan[data-off] .chan-eye {
+  color: #8177a0;
+}
+
+/* Output: the video's shape, chosen by picking the shape itself, and the button that makes the video */
+.output {
+  grid-area: out;
+  align-self: end;
+  view-transition-name: out;
+}
+.out-in {
   display: flex;
-  grid-area: look;
   flex-direction: column;
-  gap: 8px;
-  view-transition-name: look;
+  gap: 10px;
 }
 .frames {
   display: flex;
@@ -486,70 +694,11 @@ kbd {
   border-color: var(--text);
   background: var(--text);
 }
-/* Bloom: a switch with a lamp that glows in the photo's colour, on the beat, when it is on */
-.bloom {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 42px;
-  padding: 0 12px;
-  border-radius: 12px;
-  color: var(--muted);
-  font-weight: 600;
-}
-.bloom:hover {
-  background: rgb(255 255 255 / 0.05);
-  color: var(--text);
-}
-.bloom[aria-checked="true"] {
-  color: var(--text);
-}
-.bloom-lamp {
-  width: 11px;
-  height: 11px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 2px #8177a0;
-  transition: background-color 160ms ease;
-}
-.bloom[aria-checked="true"] .bloom-lamp {
-  background: var(--glow);
-  box-shadow: 0 0 calc(5px + var(--kick) * 16px) calc(var(--kick) * 3px) color-mix(in srgb, var(--glow) 85%, transparent);
-}
-/* The switch itself, at the far end of the row */
-.bloom-track {
-  position: relative;
-  width: 38px;
-  height: 22px;
-  margin-left: auto;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.12);
-  transition: background-color 180ms ease;
-}
-.bloom-track::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  background: var(--text);
-  transition: translate 220ms var(--ease-out-strong);
-}
-.bloom[aria-checked="true"] .bloom-track {
-  background: color-mix(in srgb, var(--glow) 70%, transparent);
-}
-.bloom[aria-checked="true"] .bloom-track::after {
-  translate: 16px 0;
-}
-
 .export {
   position: relative;
   display: flex;
-  grid-area: export;
   flex-direction: column;
   align-items: center;
-  align-self: end;
   justify-content: center;
   gap: 2px;
   height: 58px;
@@ -560,15 +709,21 @@ kbd {
   font-weight: 700;
   line-height: 1.15;
   overflow: hidden;
-  view-transition-name: export;
 }
-.app[data-shape="tall"] .export {
-  align-self: center;
-  height: 46px;
-  border-radius: 999px;
-}
-.app[data-shape="tall"] .export small {
-  display: none;
+/* With room to its side, the shape and the button share one row */
+@container (min-width: 420px) {
+  .out-in {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+  }
+  .frames {
+    flex: none;
+    width: 150px;
+  }
+  .export {
+    flex: 1;
+  }
 }
 .export small {
   position: relative;
@@ -1190,58 +1345,43 @@ kbd {
     display: none !important;
   }
 }
-@media (max-width: 1100px) {
-  .app {
-    grid-template-columns: minmax(0, 1fr) 264px;
-  }
-  /* Beside a tall video there is room for two tiles across, not three */
-  .app[data-shape="tall"] {
-    grid-template-columns: min(40vw, calc((100dvh - 36px) * 0.5625)) repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto auto auto minmax(0, 1fr);
+/*
+ * A window shorter than a tall monitor, which is most of them: the rail takes two columns,
+ * so every tile fits beside the stage without the stage giving up height.
+ */
+@media (max-height: 989px) and (min-width: 861px) {
+  .app:not([data-shape="tall"]) {
+    grid-template-columns: minmax(0, 1fr) 232px 276px;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
     grid-template-areas:
-      "stage brand export"
-      "stage now   now"
-      "stage pace  look"
-      "stage dock  dock";
+      "stage brand brand"
+      "stage now   desk"
+      "stage pace  desk"
+      "stage out   out"
+      "dock  dock  dock";
+  }
+  .output {
+    align-self: start;
+  }
+  .export {
+    height: 50px;
+  }
+}
+@media (max-width: 1100px) and (min-width: 861px) {
+  .app:not([data-shape="tall"]) {
+    grid-template-columns: minmax(0, 1fr) 304px;
   }
   .time span {
     font-size: 29px;
-  }
-  .bpm b {
-    font-size: 24px;
   }
   .ring {
     width: 58px;
     height: 58px;
   }
 }
-/* A short window, as on a small laptop: the rail packs tighter, then the dock does */
-@media (max-height: 800px) and (min-width: 861px) {
-  .app:not([data-shape="tall"]) .look {
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
-  }
-  .app:not([data-shape="tall"]) .frames {
-    flex: none;
-  }
-  .app:not([data-shape="tall"]) .frame-opt {
-    flex: none;
-    width: 38px;
-  }
-  .app:not([data-shape="tall"]) .bloom {
-    flex: 1;
-    min-width: 0;
-    padding: 0 8px;
-  }
-  .app:not([data-shape="tall"]) .bloom-lamp {
-    display: none;
-  }
-  .export {
-    height: 48px;
-  }
-  .export small {
-    display: none;
+@media (max-width: 1100px) and (max-height: 989px) and (min-width: 861px) {
+  .app:not([data-shape="tall"]) {
+    grid-template-columns: minmax(0, 1fr) 200px 252px;
   }
 }
 @media (max-height: 730px) and (min-width: 861px) {
@@ -1252,6 +1392,9 @@ kbd {
   }
   .tile {
     padding: 10px;
+  }
+  .desk {
+    padding: 10px 6px 4px;
   }
   .tile-note {
     display: none;
@@ -1283,10 +1426,11 @@ kbd {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: none;
     grid-template-areas:
-      "brand export"
+      "brand brand"
       "stage stage"
-      "now   now"
-      "pace  look"
+      "now   pace"
+      "desk  desk"
+      "out   out"
       "dock  dock";
     gap: 10px;
     height: auto;
@@ -1305,16 +1449,8 @@ kbd {
     aspect-ratio: auto;
     height: 70dvh;
   }
-  .export,
-  .app[data-shape="tall"] .export {
-    align-self: center;
-    justify-self: end;
-    height: 44px;
-    padding: 0 20px;
-    border-radius: 999px;
-  }
-  .export small {
-    display: none;
+  .desk {
+    height: 150px;
   }
 
   .timeline {
@@ -1365,18 +1501,13 @@ kbd {
   .app,
   .app[data-shape="tall"] {
     grid-template-areas:
-      "brand export"
+      "brand brand"
       "stage stage"
       "now   now"
       "pace  pace"
-      "look  look"
+      "desk  desk"
+      "out   out"
       "dock  dock";
-  }
-  .look {
-    flex-direction: row;
-  }
-  .look > * {
-    flex: 1;
   }
 }
 
