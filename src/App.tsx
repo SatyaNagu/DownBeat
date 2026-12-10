@@ -2,24 +2,29 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom";
 import { demoAnalysis, type Analysis } from "./audio/analyze";
 import { Player } from "./audio/player";
-import { CHANNELS, DESK_AT_FIRST, Desk, heard, type ChannelKey, type DeskState } from "./components/Desk";
+import { CHANNELS, DESK_AT_FIRST, Desk, Eye, heard, type ChannelKey, type DeskState } from "./components/Desk";
 import { FilmShelf } from "./components/FilmShelf";
 import { OUT_AT_FIRST, Output, RATES, SHAPES, SIZES, frameSize, sizeName, type FrameKey, type Out } from "./components/Output";
+import { Shelf } from "./components/Shelf";
 import { Timeline, type Fade, type TimelineHandle } from "./components/Timeline";
 import { byName, demoPhotos, loadPhoto, releasePhoto, type Photo } from "./media/photos";
 import { exportMontage, videoBitrate } from "./montage/export";
 import { buildPlan, paceLabel, resolveRange, roomFor, type Length, type Pace } from "./montage/plan";
-import { filmOf, type Grade } from "./montage/films";
+import { NO_GRADE, filmOf, type Grade } from "./montage/films";
 import { segmentAt } from "./montage/plan";
 import { drawFrame, type Look } from "./montage/render";
 import { needsBaking, shotOf } from "./montage/shots";
+import { deleteFile, deleteProject, getFile, getProject, keepForGood, lastOpened, listProjects, newId, putFile, putProject, rememberOpened, type Project } from "./store/projects";
 
 /** Everything the stage needs to draw the video one way: with an edit, or without it. */
 type Scene = { look: Look; grade: Grade; shots: Photo[]; plain: boolean };
 /** How long an edit takes to sweep across the stage when its eye is pressed. */
 const WIPE_MS = 620;
 
-type Song = { name: string; buffer: AudioBuffer; analysis: Analysis };
+type Song = { name: string; buffer: AudioBuffer; analysis: Analysis; /** Where the song's file is kept, once it is. */ key?: string };
+/** The project on the stage. It is written down once it holds a photo or a song. */
+type Open = { id: string; name: string; named: boolean; created: number; opened: number };
+const blank = (): Open => ({ id: newId(), name: "", named: false, created: Date.now(), opened: Date.now() });
 
 const PACES: { key: Pace; name: string }[] = [
   { key: "beat", name: "On the beat" },
@@ -119,6 +124,15 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [box, setBox] = useState({ w: 0, h: 0 });
+  // Projects: the one on the stage, every one that is kept, and the wall that shows them.
+  const [project, setProject] = useState<Open>(blank);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [shelf, setShelf] = useState(false);
+  const [opening, setOpening] = useState<{ id: string; name: string } | null>(null);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
 
   const demo = useMemo(() => ({ photos: demoPhotos(), analysis: demoAnalysis() }), []);
   const player = useRef<Player>(null!);
@@ -139,7 +153,18 @@ export default function App() {
     () => ({ light: heard(desk.light), contrast: heard(desk.contrast), warmth: heard(desk.warmth), colour: heard(desk.colour) }),
     [desk.light, desk.contrast, desk.warmth, desk.colour],
   );
-  const scene: Scene = useMemo(() => ({ look, grade, shots, plain: false }), [look, grade, shots]);
+  // The whole video as it was before any edit: held on the stage's own eye.
+  const [bare, setBare] = useState(false);
+  const scene: Scene = useMemo(
+    () => (bare ? { look: { fade: look.fade, bloom: 0, slide: 0 }, grade: NO_GRADE, shots, plain: true } : { look, grade, shots, plain: false }),
+    [bare, look, grade, shots],
+  );
+  /** Whether anything on the desk or any film is changing the video right now. */
+  const edited =
+    CHANNELS.some((c) => desk[c.key].on && desk[c.key].v !== 0) || photos.some((p) => filmOf(p.film) && p.filmOn !== false);
+  useEffect(() => {
+    if (!edited) setBare(false);
+  }, [edited]);
   const ready = !!song && photos.length > 0;
 
   const appRef = useRef<HTMLDivElement>(null);
@@ -196,7 +221,7 @@ export default function App() {
     let raf = 0;
     let shown = "";
     let room: CanvasRenderingContext2D | null = null;
-    const tick = () => {
+    const paint = () => {
       const L = live.current;
       const now = performance.now();
       let t = L.renderT ?? player.current.tick();
@@ -269,6 +294,14 @@ export default function App() {
       if (ringRef.current) ringRef.current.style.strokeDashoffset = (1 - Math.min(1, Math.max(0, (t - L.t0) / Math.max(0.001, L.t1 - L.t0)))).toFixed(4);
       timelineRef.current?.frame(t, color);
       if (timeRef.current) timeRef.current.textContent = L.song ? clock(Math.max(0, t - L.t0)) : "0:00";
+    };
+    const tick = () => {
+      try {
+        paint();
+      } catch {
+        // One frame that cannot be drawn must not stop the ones after it.
+        canvasRef.current?.getContext("2d")?.reset?.();
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -297,15 +330,18 @@ export default function App() {
   const scale = Math.min(2, window.devicePixelRatio || 1, 1600 / Math.max(1, box.w));
 
   // Changing the shape rearranges the whole screen, so the browser animates the move where it can.
-  const pickFrame = (k: FrameKey) => {
-    if (k === frame) return;
+  /** Makes a change to the screen that moves things, so the eye can follow where they went. */
+  const morph = useCallback((change: () => void) => {
     type Moving = { ready?: Promise<unknown>; finished?: Promise<unknown> };
     const doc = document as Document & { startViewTransition?: (change: () => void) => Moving };
-    if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return setFrame(k);
-    const moving = doc.startViewTransition(() => flushSync(() => setFrame(k)));
-    // Picking another shape mid-move cuts this one short, which is fine.
+    if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return flushSync(change);
+    const moving = doc.startViewTransition(() => flushSync(change));
+    // Another change mid-move cuts this one short, which is fine.
     moving.ready?.catch(() => {});
     moving.finished?.catch(() => {});
+  }, []);
+  const pickFrame = (k: FrameKey) => {
+    if (k !== frame) morph(() => setFrame(k));
   };
 
   // ----- Files in -----
@@ -317,6 +353,12 @@ export default function App() {
 
   const ingest = useCallback(
     async (files: File[]) => {
+      // Said once, not once for every photo.
+      let told = false;
+      const full = () => {
+        if (!told) say("This computer has no room left to keep the project. It still works until you close it.");
+        told = true;
+      };
       const images = files.filter(isImage).sort(byName);
       const songs = files.filter((f) => !isImage(f) && isAudio(f));
       let unread = files.length - images.length - songs.length;
@@ -325,6 +367,10 @@ export default function App() {
         const batch = await Promise.all(images.slice(i, i + 6).map((f) => loadPhoto(f).catch(() => null)));
         const good = batch.filter((p): p is Photo => !!p);
         unread += batch.length - good.length;
+        for (const p of good) {
+          p.saved = `${projectRef.current.id}/${newId()}`;
+          void putFile(p.saved, p.file!).catch(full);
+        }
         if (good.length) setPhotos((prev) => [...prev, ...good]);
       }
 
@@ -336,7 +382,9 @@ export default function App() {
           const found = await findBeat(buffer);
           setStart(0);
           setLength((l) => (l.kind === "custom" ? { kind: "fit" } : l));
-          setSong({ name: file.name.replace(/\.[^.]+$/, ""), buffer, analysis: found });
+          const key = `${projectRef.current.id}/song`;
+          void putFile(key, file).catch(full);
+          setSong({ name: file.name.replace(/\.[^.]+$/, ""), buffer, analysis: found, key });
         } catch {
           say(`${file.name} could not be read as a song. MP3, WAV, M4A and FLAC work.`);
         }
@@ -406,6 +454,7 @@ export default function App() {
   const remove = useCallback((i: number) => {
     setPhotos((prev) => {
       if (prev[i]) releasePhoto(prev[i]);
+      if (prev[i]?.saved) void deleteFile(prev[i].saved).catch(() => {});
       return prev.filter((_, k) => k !== i);
     });
     setSelected(null);
@@ -421,6 +470,199 @@ export default function App() {
       return next;
     });
   }, []);
+
+  // ----- Projects: kept as they are made, with no save button -----
+  const record = useMemo(() => {
+    if (!song && !photos.length) return null;
+    return {
+      ...project,
+      name: project.named ? project.name : (song?.name ?? "Untitled"),
+      settings: { pace, frame, fade, length, start, desk, out },
+      photos: photos.filter((p) => p.saved).map((p) => ({ key: p.saved!, name: p.name, film: p.film ?? null, filmOn: p.filmOn !== false })),
+      song: song?.key ? { key: song.key, name: song.name, analysis: song.analysis } : null,
+      // What the wall of projects shows: the first photos, the colour of the first, the tempo.
+      face: { shape: frame, color: photos[0]?.color ?? "#b4a5ff", bpm: song ? Math.round(song.analysis.bpm) : 0, photos: photos.length, secs: song ? t1 - t0 : 0 },
+      thumbs: photos
+        .filter((p) => p.saved)
+        .slice(0, 8)
+        .map((p) => ({ key: p.saved!, url: p.thumb })),
+    };
+  }, [project, song, photos, pace, frame, fade, length, start, desk, out, t0, t1]);
+  const recordRef = useRef(record);
+  recordRef.current = record;
+  const unsaved = useRef(false);
+  /** True while another project is being read in, so the half-open stage is not written over anything. */
+  const busy = useRef(false);
+  const smalls = useRef(new Map<string, Blob>());
+
+  const write = useCallback(async (rec: NonNullable<typeof record>) => {
+    const thumbs: Blob[] = [];
+    for (const t of rec.thumbs) {
+      let small = smalls.current.get(t.key);
+      if (!small) {
+        try {
+          small = await (await fetch(t.url)).blob();
+          smalls.current.set(t.key, small);
+        } catch {
+          continue;
+        }
+      }
+      thumbs.push(small);
+    }
+    const { face, thumbs: _, ...rest } = rec;
+    const whole: Project = { ...rest, edited: Date.now(), cover: { ...face, thumbs } };
+    await putProject(whole);
+    if (projectRef.current.id === whole.id) rememberOpened(whole.id);
+    setProjects((list) => [whole, ...list.filter((p) => p.id !== whole.id)].sort((a, b) => b.opened - a.opened));
+  }, []);
+  /** Writes the project down now, if anything has changed since it was last written. */
+  const flush = useCallback(async () => {
+    if (!recordRef.current || !unsaved.current) return;
+    unsaved.current = false;
+    await write(recordRef.current).catch(() => {});
+  }, [write]);
+  useEffect(() => {
+    if (!record || busy.current) return;
+    unsaved.current = true;
+    const id = window.setTimeout(() => void flush(), 600);
+    return () => window.clearTimeout(id);
+  }, [record, flush]);
+  useEffect(() => {
+    const hidden = () => document.visibilityState === "hidden" && void flush();
+    document.addEventListener("visibilitychange", hidden);
+    return () => document.removeEventListener("visibilitychange", hidden);
+  }, [flush]);
+
+  /** The stage, emptied for a project that does not exist yet. */
+  const clearStage = () => {
+    setPlaying(false);
+    setSelected(null);
+    setPhotos([]);
+    setSong(null);
+    setStart(0);
+    setLength({ kind: "fit" });
+    setDesk(structuredClone(DESK_AT_FIRST));
+    setFade({ on: true, secs: 1 });
+    setProject(blank());
+  };
+
+  const openProject = useCallback(
+    async (id: string) => {
+      if (busy.current) return;
+      await flush();
+      const p = await getProject(id).catch(() => undefined);
+      if (!p) return setProjects((list) => list.filter((x) => x.id !== id));
+      busy.current = true;
+      setOpening({ id, name: p.name });
+      try {
+        // Everything is read in first, so the stage goes from one whole project to the next.
+        const loaded: Photo[] = [];
+        for (let i = 0; i < p.photos.length; i += 6) {
+          const batch = await Promise.all(
+            p.photos.slice(i, i + 6).map(async (kept) => {
+              const blob = await getFile(kept.key);
+              if (!blob) return null;
+              const file = blob instanceof File ? blob : new File([blob], kept.name, { type: blob.type });
+              const photo = await loadPhoto(file).catch(() => null);
+              return photo && { ...photo, saved: kept.key, film: kept.film ?? null, filmOn: kept.filmOn !== false };
+            }),
+          );
+          loaded.push(...batch.filter((x): x is NonNullable<typeof x> => !!x));
+        }
+        let heard: Song | null = null;
+        const blob = p.song && (await getFile(p.song.key));
+        if (p.song && blob) {
+          const buffer = await player.current.context().decodeAudioData(await blob.arrayBuffer());
+          // The beat was found when the song was added, and kept.
+          heard = { name: p.song.name, buffer, analysis: p.song.analysis, key: p.song.key };
+        }
+        const old = photosRef.current;
+        player.current.pause();
+        const set = p.settings;
+        morph(() => {
+          setPlaying(false);
+          setSelected(null);
+          setPace(set.pace);
+          setFrame(set.frame);
+          setFade(set.fade);
+          setDesk(deskFrom({ desk: set.desk }));
+          setOut(outFrom(set.out));
+          setLength(set.length);
+          setStart(set.start);
+          setPhotos(loaded);
+          setSong(heard);
+          setProject({ id: p.id, name: p.name, named: p.named, created: p.created, opened: Date.now() });
+          setShelf(false);
+          setOpening(null);
+          // The stage has the new photos from here on, so the old ones can go.
+          queueMicrotask(() => old.forEach(releasePhoto));
+        });
+        rememberOpened(p.id);
+      } catch {
+        say(`${p.name} could not be opened.`);
+        setOpening(null);
+      }
+      busy.current = false;
+    },
+    [flush, morph, say],
+  );
+
+  const newProject = useCallback(async () => {
+    if (busy.current) return;
+    await flush();
+    const old = photosRef.current;
+    player.current.pause();
+    morph(() => {
+      clearStage();
+      setShelf(false);
+      queueMicrotask(() => old.forEach(releasePhoto));
+    });
+    rememberOpened(null);
+  }, [flush, morph]);
+
+  const removeProject = useCallback(async (id: string) => {
+    if (id === projectRef.current.id) {
+      // The one on the stage: the stage empties first, so nothing writes it down again.
+      const old = photosRef.current;
+      player.current.pause();
+      flushSync(clearStage);
+      rememberOpened(null);
+      old.forEach(releasePhoto);
+    }
+    await deleteProject(id).catch(() => {});
+    setProjects((list) => list.filter((p) => p.id !== id));
+  }, []);
+
+  const renameProject = useCallback(async (id: string, name: string) => {
+    // The one on the stage is written down with everything else.
+    if (id === projectRef.current.id) return setProject((p) => ({ ...p, name, named: true }));
+    const p = await getProject(id).catch(() => undefined);
+    if (!p) return;
+    const next = { ...p, name, named: true };
+    await putProject(next).catch(() => {});
+    setProjects((list) => list.map((x) => (x.id === id ? next : x)));
+  }, []);
+
+  const showShelf = async () => {
+    await flush();
+    morph(() => setShelf(true));
+  };
+  const hideShelf = useCallback(() => morph(() => setShelf(false)), [morph]);
+
+  // On starting: the list of projects, and the last one back on the stage.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    keepForGood();
+    void listProjects()
+      .then((list) => {
+        setProjects(list);
+        const last = lastOpened();
+        if (last && list.some((p) => p.id === last)) void openProject(last);
+      })
+      .catch(() => {});
+  }, [openProject]);
 
   // ----- The desk -----
   const tell = useCallback((text: string) => setSaid((s) => ({ text, n: (s?.n ?? 0) + 1 })), []);
@@ -474,6 +716,23 @@ export default function App() {
     tell(film ? `${filmOf(film)?.name} on every photo` : "Every photo as shot");
     setPhotos((prev) => prev.map((p) => ({ ...p, film, filmOn: true })));
   };
+  // The stage's eye. Held, it shows the video before any edit for as long as it is held; a short press keeps it there.
+  const bareAt = useRef(0);
+  const bareDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    sweep();
+    bareAt.current = bare ? 0 : performance.now();
+    setBare(!bare);
+  };
+  const bareUp = () => {
+    if (bareAt.current && performance.now() - bareAt.current > 300) {
+      sweep();
+      setBare(false);
+    }
+    bareAt.current = 0;
+  };
+
   /** A photo is picked to be worked on, so the video stops on it. */
   const pick = (i: number | null) => {
     if (i !== null && player.current.playing) {
@@ -581,7 +840,7 @@ export default function App() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (shelf || e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === "Space") {
         if (e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
@@ -609,9 +868,13 @@ export default function App() {
   }, [ingest, render, song, plan, look, photos, desk]);
 
   // ----- What the stage says while something is still missing -----
+  const named = record?.name ?? "New project";
   let title = "";
   let line = "";
-  if (listening) {
+  if (opening) {
+    title = `Opening ${opening.name}`;
+    line = "Bringing back its photos and its song.";
+  } else if (listening) {
     title = "Finding the beat";
     line = "Listening through the whole song. This takes a few seconds.";
   } else if (!song && !photos.length) {
@@ -671,7 +934,7 @@ export default function App() {
             : "Needs photos";
 
   return (
-    <div className="app" ref={appRef} data-shape={frame} data-over={over || undefined} data-empty={(!song && !photos.length) || undefined}>
+    <div className="app" ref={appRef} data-shelf={shelf || undefined} data-shape={frame} data-over={over || undefined} data-empty={(!song && !photos.length) || undefined}>
       <canvas className="ambient" ref={ambientRef} width={40} height={24} aria-hidden="true" />
 
       <div className="brand">
@@ -690,12 +953,44 @@ export default function App() {
           <circle className="mark-hit" cx="50" cy="126" r="50" fill="url(#mark-hit)" />
         </svg>
         DownBeat
+        {/* The way to every project. It is there once there is more than this stage to go to. */}
+        {projects.length > 0 && (
+          <button className="pill press" onClick={() => void showShelf()} title="Every project, and a new one">
+            <span className="pill-stack" aria-hidden="true">
+              {projects.slice(0, 3).map((p) => (
+                <i key={p.id} style={{ background: p.cover.color }} />
+              ))}
+            </span>
+            <span className="pill-name">{named}</span>
+          </button>
+        )}
       </div>
 
       <main className="stage-wrap" ref={wrapRef}>
         <div className="stage" style={{ width: box.w, height: box.h }}>
           <div className="glow" />
           <canvas ref={canvasRef} width={Math.max(1, Math.round(box.w * scale))} height={Math.max(1, Math.round(box.h * scale))} />
+          {edited && rendering === null && (
+            <button
+              className="bare press"
+              aria-pressed={bare}
+              aria-label={bare ? "Showing the video before any edit. Press to bring the edits back." : "Hold to see the video before any edit"}
+              title={bare ? "Bring the edits back" : "Hold to see the video before any edit. A short press keeps it."}
+              onPointerDown={bareDown}
+              onPointerUp={bareUp}
+              onPointerCancel={bareUp}
+              onClick={(e) => {
+                // Keyboard only: a pointer is handled on press and release.
+                if (e.detail === 0) {
+                  sweep();
+                  setBare(!bare);
+                }
+              }}
+            >
+              <Eye open={!bare} />
+              {bare ? "Before" : "After"}
+            </button>
+          )}
           {said && (
             <div className="said" key={said.n} role="status">
               {said.text}
@@ -817,6 +1112,19 @@ export default function App() {
           <div className="dropveil-ring" />
           <span>Let go</span>
         </div>
+      )}
+      {shelf && (
+        <Shelf
+          projects={projects}
+          current={record ? project.id : null}
+          opening={opening?.id ?? null}
+          shape={frame}
+          onOpen={(id) => void openProject(id)}
+          onNew={() => void newProject()}
+          onDelete={(id) => void removeProject(id)}
+          onRename={(id, name) => void renameProject(id, name)}
+          onClose={hideShelf}
+        />
       )}
       {toast && (
         <div className="toast" role="status">

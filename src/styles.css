@@ -191,6 +191,285 @@ kbd {
   filter: drop-shadow(0 0 calc(var(--kick) * 22px) rgb(255 79 123 / 0.8));
 }
 
+/* The way to every project: the colours of the last few, and the name of this one */
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 36px;
+  margin-left: auto;
+  padding: 0 14px 0 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  view-transition-name: pill;
+}
+.pill:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+.pill-stack {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-left: 7px;
+}
+/* Small stages, one behind the other */
+.pill-stack i {
+  width: 17px;
+  height: 13px;
+  margin-left: -7px;
+  border-radius: 3.5px;
+  box-shadow: 0 0 0 1.5px #241f2e;
+}
+.pill-stack i:nth-child(2) {
+  opacity: 0.75;
+  scale: 0.9;
+}
+.pill-stack i:nth-child(3) {
+  opacity: 0.5;
+  scale: 0.8;
+}
+.pill-stack i:first-child {
+  position: relative;
+  z-index: 2;
+}
+.pill-stack i:nth-child(2) {
+  position: relative;
+  z-index: 1;
+}
+.pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * The wall of projects: each one a small stage in its own video's shape, lit by its own
+ * photos. The stage on the main screen becomes its cover here, and goes back.
+ */
+.shelf {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  padding: 48px 40px;
+  overflow-y: auto;
+  background: rgb(14 11 19 / 0.88);
+  backdrop-filter: blur(28px) saturate(1.2);
+  view-transition-name: shelf;
+}
+.wall {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 38px 34px;
+  align-content: center;
+  justify-content: center;
+  max-width: 1280px;
+  min-height: 100%;
+  margin: 0 auto;
+}
+.cover {
+  --tall: 168px;
+  --c: #b4a5ff;
+  position: relative;
+  display: grid;
+  justify-items: start;
+  width: calc(var(--tall) * 16 / 9);
+}
+.cover[data-shape="square"] {
+  width: var(--tall);
+}
+.cover[data-shape="tall"] {
+  width: 132px;
+}
+.cover-pic {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--tall);
+  margin-bottom: 9px;
+  border-radius: 14px;
+  background: #1d1826;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.1),
+    0 22px 54px -18px color-mix(in srgb, var(--c) 62%, transparent);
+  overflow: hidden;
+  transition: box-shadow 220ms ease;
+}
+.cover[data-shape="tall"] .cover-pic {
+  width: calc(var(--tall) * 9 / 16);
+}
+.cover-pic:hover {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.22),
+    0 22px 64px -12px color-mix(in srgb, var(--c) 85%, transparent);
+}
+.cover-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Pointed at, the cover plays: each photo lands the way a cut does */
+.cover-pic img[data-hit] {
+  animation: cover-hit 340ms var(--ease-out-strong) both;
+}
+@keyframes cover-hit {
+  from {
+    filter: brightness(1.35);
+    scale: 1.1;
+  }
+}
+.cover-blank {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--c) 50%, transparent), transparent 70%);
+}
+/* The project on the stage: outlined in selection orange */
+.cover[data-now] .cover-pic {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
+.cover[data-now] .cover-pic,
+.cover[data-opening] .cover-pic {
+  view-transition-name: stage;
+}
+.app[data-shelf] .stage {
+  view-transition-name: none;
+}
+.cover-tag {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgb(18 15 24 / 0.78);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.cover[data-opening] .cover-tag {
+  animation: opening 900ms ease-in-out infinite alternate;
+}
+@keyframes opening {
+  to {
+    opacity: 0.45;
+  }
+}
+.cover-name {
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+.cover-name:hover {
+  background: rgb(255 255 255 / 0.07);
+}
+.cover-name:focus {
+  outline: none;
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 1.5px var(--amber);
+}
+.cover-title {
+  padding: 3px 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.cover-facts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+/* The bin sits off the corner, away from the cover itself, and has to be held */
+.cover-bin {
+  position: absolute;
+  top: -11px;
+  left: calc(100% - 23px);
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: #241f2e;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+  color: var(--muted);
+  touch-action: none;
+  transition:
+    color 160ms ease,
+    scale 200ms var(--ease-out-strong);
+}
+.cover[data-shape="tall"] .cover-bin {
+  left: calc(var(--tall) * 9 / 16 - 23px);
+}
+.cover-bin svg {
+  width: 26px;
+  height: 26px;
+  overflow: visible;
+}
+.cover-bin:hover {
+  color: var(--text);
+}
+.bin-ring {
+  fill: none;
+  stroke: var(--rose);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  rotate: -90deg;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+.cover-bin[data-holding] {
+  color: var(--rose);
+  scale: 1.18;
+}
+.cover-bin[data-holding] .bin-ring {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--hold) linear;
+}
+/* The next project: a stage with nothing on it yet */
+.cover-new .cover-pic {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.03));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+.cover-new svg {
+  height: 42%;
+  fill: rgb(255 255 255 / 0.22);
+  transition:
+    fill 200ms ease,
+    scale 260ms var(--ease-out-strong);
+}
+.cover-new .cover-pic:hover svg {
+  fill: var(--amber);
+  scale: 1.12;
+}
+::view-transition-old(shelf),
+::view-transition-new(shelf) {
+  animation-duration: 260ms;
+}
+
 /* ---------- Stage ---------- */
 .stage-wrap {
   display: grid;
@@ -231,6 +510,38 @@ kbd {
 .app[data-empty] .stage canvas {
   opacity: 0.6;
   filter: saturate(0.9);
+}
+
+/* The stage's own eye: the whole video, before any edit and after */
+.bare {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
+  background: rgb(18 15 24 / 0.66);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 650;
+  touch-action: none;
+  backdrop-filter: blur(10px);
+}
+.bare:hover {
+  background: rgb(18 15 24 / 0.85);
+}
+.bare[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--ink);
+}
+.bare .eye {
+  width: 22px;
+  height: 22px;
 }
 
 /* What the last press changed, said on the picture for a moment */

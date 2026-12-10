@@ -5,8 +5,12 @@ import type { Shot } from "./render";
 /** The film a photo is on right now: none when it has none, or when its film is switched off. */
 export const filmFor = (photo: Photo): Film | null => (photo.filmOn === false ? null : filmOf(photo.film));
 
-/** A number that belongs to one photo, so its light leak is its own. */
-export const seedOf = (photo: Photo) => Number(photo.id.replace(/\D/g, "")) || 0;
+/** A number that belongs to one photo, so its light leak is its own, and the same every time the project is opened. */
+export function seedOf(photo: Photo) {
+  let n = photo.file?.size ?? 0;
+  for (let i = 0; i < photo.name.length; i++) n = (n * 31 + photo.name.charCodeAt(i)) % 100003;
+  return n;
+}
 
 // Photos already baked, most recently used last. A baked photo is a full copy, so only so many are kept.
 const baked = new Map<string, Shot>();

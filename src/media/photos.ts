@@ -18,6 +18,8 @@ export type Photo = {
   film?: string | null;
   /** False while the photo's film is switched off: the film is kept, and not shown. */
   filmOn?: boolean;
+  /** Where the photo's file is kept with its project, once it is. */
+  saved?: string;
 };
 
 const PREVIEW_SIDE = 1024;
