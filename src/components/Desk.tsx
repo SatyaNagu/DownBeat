@@ -29,8 +29,9 @@ export const CHANNELS: Spec[] = [
   { key: "colour", name: "Colour", kind: "bend", home: 0, says: bend("less colour", "more colour"), title: "The whole video, with less colour or more. All the way down is black and white." },
 ];
 
+/** A new project starts with the glow and nothing else: sliding waits to be turned up. */
 export const DESK_AT_FIRST: DeskState = {
-  slide: { on: true, v: 0.6 },
+  slide: { on: true, v: 0 },
   bloom: { on: true, v: 0.6 },
   light: { on: true, v: 0 },
   contrast: { on: true, v: 0 },
@@ -89,7 +90,8 @@ export function Desk({ desk, onMove, onEye }: Props) {
     <section className="tile desk" aria-label="The look of the video">
       {CHANNELS.map((spec, i) => {
         const c = desk[spec.key];
-        const idle = spec.kind === "bend" && c.v === 0;
+        // A fader that sits at nothing has nothing to hide, so it has no eye.
+        const idle = c.v === 0;
         const level = spec.kind === "amount" ? c.v : (c.v + 1) / 2;
         const step = (by: number) => onMove(spec.key, Math.min(1, Math.max(spec.kind === "amount" ? 0 : -1, Math.round((c.v + by) * 100) / 100)));
         return (
