@@ -1,5 +1,16 @@
 # Changelog
 
+## Not released yet
+
+- **Projects.** Every montage is kept as you make it, with its photos, its song and every setting. There is no save button. The last project is back on the stage when DownBeat opens. Everything stays on your computer.
+- **A wall of projects.** Each project is a small stage in the shape of its own video. Point at one and it plays its photos at its own tempo. The first stage is empty: it is your next project. Type over a name to change it, hold the bin to delete.
+- **Photos slide in on the beat.** Each photo is thrown in on its hit, from a different side every time, and settles. A hard hit throws it further, a drum roll only nudges it. The Slide fader sets how far, and its eye turns it off.
+- **Films for each photo.** Click a photo and its films lie under it, each one shown on that very photo: Honey, Chrome, Cinema, Haze, Disposable, Instant, Super 8, Expired, Digicam, Tape, Noir and Sepia. One click puts a film on, As shot takes it off, and one button puts it on every photo. Grain and dust move as the video plays.
+- **A grade for the whole video.** Light, Contrast, Warmth and Colour are faders on the desk, beside Slide and Bloom. Bloom can now be set, not only switched.
+- **An eye on every edit.** Each fader and each film has an eye that takes the edit away and brings it back, and the change sweeps across the stage so the difference shows. The eye on the stage itself shows the whole video before any edit.
+- **Export up to 4K, at 24, 30 or 60 frames a second.** One pad picks both: sizes run across it, frames a second run down it. Sizes your computer cannot encode go dark. The button says what will come out and about how large the file will be.
+- **The window uses its room better.** In a shorter window the controls take two columns, so the stage keeps its height.
+
 ## 0.2.0
 
 - **A Mac version.** DownBeat now has a download for macOS 13.3 and newer: one universal file for Apple Silicon and Intel Macs. On a Mac the finished video opens in Finder.

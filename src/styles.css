@@ -99,7 +99,8 @@ kbd {
   isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 304px;
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  /* The desk takes the height that is left: its faders are the one thing that gets better with room */
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
   grid-template-areas:
     "stage brand"
     "stage now"
@@ -813,6 +814,7 @@ kbd {
   display: grid;
   grid-area: desk;
   grid-template-columns: repeat(6, minmax(0, 1fr));
+  max-height: 300px;
   padding: 14px 8px 8px;
   view-transition-name: desk;
 }
